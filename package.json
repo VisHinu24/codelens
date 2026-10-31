@@ -1,0 +1,43 @@
+{
+  "name": "codelens",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev -w @codelens/api",
+    "dev:worker": "npm run dev -w @codelens/worker",
+    "dev:web": "npm run dev -w @codelens/web",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p benchmark --noEmit",
+    "test": "vitest run",
+    "infra:up": "docker compose up -d --wait && docker wait codelens-s3-init-1",
+    "infra:down": "docker compose down",
+    "db:generate": "npm run generate -w @codelens/db",
+    "db:migrate": "npm run migrate:deploy -w @codelens/db",
+    "db:migrate:dev": "npm run migrate:dev -w @codelens/db",
+    "db:seed": "npm run seed -w @codelens/db",
+    "bench": "tsx benchmark/run.ts"
+  },
+  "devDependencies": {
+    "@codelens/shared": "*",
+    "@eslint/js": "^9.30.0",
+    "@types/node": "^22.15.0",
+    "eslint": "^9.30.0",
+    "eslint-config-prettier": "^10.1.0",
+    "globals": "^16.0.0",
+    "prettier": "^3.5.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.8.0",
+    "typescript-eslint": "^8.35.0",
+    "vitest": "^5.0.5",
+    "zod": "^4.0.0"
+  }
+}

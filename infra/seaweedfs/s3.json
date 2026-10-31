@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "codelens-dev",
+      "credentials": [{ "accessKey": "codelens", "secretKey": "codelens-dev-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

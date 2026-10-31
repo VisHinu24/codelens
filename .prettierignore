@@ -1,0 +1,7 @@
+node_modules
+dist
+coverage
+package-lock.json
+packages/db/prisma/migrations
+benchmark/workdir
+docs/PRD.md

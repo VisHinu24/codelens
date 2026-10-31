@@ -1,0 +1,268 @@
+// CodeLens platform database. Large artefacts (logs, traces, ASTs) live in
+// object storage; rows here hold their keys (see artefactKeys in @codelens/shared).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Enum values match the string enums in @codelens/shared.
+
+enum UserRole {
+  admin
+  evaluator
+  student
+}
+
+enum SubmissionSource {
+  url
+  zip
+}
+
+enum EvaluationStatus {
+  queued
+  running
+  completed
+  failed
+  cancelled
+}
+
+enum RunResult {
+  running
+  partially_running
+  failed
+}
+
+enum Severity {
+  critical
+  high
+  medium
+  low
+  info
+}
+
+enum FindingSource {
+  deterministic
+  ai
+}
+
+enum ScoreCategory {
+  runnability
+  functionality
+  architecture
+  security
+  engineering
+  understanding
+}
+
+enum EndpointStatus {
+  passed
+  failed
+  not_executed
+}
+
+enum FeatureStatus {
+  worked
+  failed
+  not_tested
+}
+
+enum Difficulty {
+  easy
+  medium
+  hard
+}
+
+model Organization {
+  id          String       @id @default(cuid())
+  name        String
+  plan        String       @default("free")
+  settings    Json         @default("{}")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  users       User[]
+  cohorts     Cohort[]
+  rubrics     Rubric[]
+  submissions Submission[]
+}
+
+model User {
+  id             String       @id @default(cuid())
+  orgId          String
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  email          String       @unique
+  name           String?
+  role           UserRole
+  createdAt      DateTime     @default(now())
+  scoreOverrides Score[]
+
+  @@index([orgId])
+}
+
+/// Default CodeLens rubric + per-org custom rubrics. Weights: { [ScoreCategory]: number }.
+model Rubric {
+  id         String       @id @default(cuid())
+  orgId      String
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name       String
+  weights    Json
+  thresholds Json
+  version    Int          @default(1)
+  isDefault  Boolean      @default(false)
+  createdAt  DateTime     @default(now())
+  cohorts    Cohort[]
+
+  @@unique([orgId, name, version])
+}
+
+/// A class, hackathon or hiring round.
+model Cohort {
+  id          String       @id @default(cuid())
+  orgId       String
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name        String
+  rubricId    String?
+  rubric      Rubric?      @relation(fields: [rubricId], references: [id], onDelete: SetNull)
+  deadline    DateTime?
+  createdAt   DateTime     @default(now())
+  submissions Submission[]
+
+  @@index([orgId])
+}
+
+/// One per student or team. cohortId is null for one-off submissions (e.g. a take-home).
+model Submission {
+  id            String           @id @default(cuid())
+  orgId         String
+  org           Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  cohortId      String?
+  cohort        Cohort?          @relation(fields: [cohortId], references: [id], onDelete: SetNull)
+  submitterName String
+  source        SubmissionSource
+  repoUrl       String?
+  branch        String?
+  commitSha     String?
+  /// Object-storage key of the uploaded zip when source = zip.
+  zipKey        String?
+  createdAt     DateTime         @default(now())
+  evaluations   Evaluation[]
+
+  @@index([orgId])
+  @@index([cohortId])
+}
+
+/// One per run; re-runs create new rows.
+model Evaluation {
+  id            String           @id @default(cuid())
+  submissionId  String
+  submission    Submission       @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  status        EvaluationStatus @default(queued)
+  /// Current StageName from @codelens/shared.
+  stage         String?
+  /// StageStatusMap from @codelens/shared: per-stage completed / skipped / failed.
+  stageStatuses Json             @default("{}")
+  runResult     RunResult?
+  /// Root-cause category when runResult = failed.
+  failureReason String?
+  manifestKey   String?
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  createdAt     DateTime         @default(now())
+  findings      Finding[]
+  endpoints     Endpoint[]
+  features      Feature[]
+  scores        Score[]
+  vivaQuestions VivaQuestion[]
+
+  @@index([submissionId])
+  @@index([status])
+}
+
+/// Every issue in the report. evidence holds EvidenceId[] from the run's EvidenceBundle.
+model Finding {
+  id           String        @id @default(cuid())
+  evaluationId String
+  evaluation   Evaluation    @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  module       String
+  category     String
+  severity     Severity
+  title        String
+  detail       String
+  evidence     Json
+  source       FindingSource
+  createdAt    DateTime      @default(now())
+
+  @@index([evaluationId])
+}
+
+model Endpoint {
+  id           String         @id @default(cuid())
+  evaluationId String
+  evaluation   Evaluation     @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  method       String
+  path         String
+  /// SourceRef of the handler.
+  handlerRef   Json
+  status       EndpointStatus
+  /// Fallback tier label, e.g. "Verified in harness", or why it wasn't executed.
+  statusDetail String?
+  latencyMs    Int?
+  featureId    String?
+  feature      Feature?       @relation(fields: [featureId], references: [id], onDelete: SetNull)
+
+  @@index([evaluationId])
+}
+
+model Feature {
+  id           String        @id @default(cuid())
+  evaluationId String
+  evaluation   Evaluation    @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  name         String
+  description  String?
+  /// React page path / SourceRef the feature starts from.
+  pageRef      Json?
+  /// Model names the feature touches.
+  models       String[]
+  status       FeatureStatus @default(not_tested)
+  endpoints    Endpoint[]
+
+  @@index([evaluationId])
+}
+
+/// Re-computed when weights change, without re-running the pipeline.
+model Score {
+  id             String        @id @default(cuid())
+  evaluationId   String
+  evaluation     Evaluation    @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  category       ScoreCategory
+  raw            Float
+  weight         Float
+  weighted       Float
+  rubricVersion  Int
+  overriddenById String?
+  overriddenBy   User?         @relation(fields: [overriddenById], references: [id], onDelete: SetNull)
+  overrideNote   String?
+  overriddenAt   DateTime?
+
+  @@unique([evaluationId, category])
+}
+
+model VivaQuestion {
+  id             String     @id @default(cuid())
+  evaluationId   String
+  evaluation     Evaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  position       Int
+  question       String
+  expectedAnswer String
+  /// SourceRef of the code the question targets.
+  codeRef        Json
+  difficulty     Difficulty
+  studentAnswer  String?
+  grade          Float?
+
+  @@index([evaluationId])
+}
