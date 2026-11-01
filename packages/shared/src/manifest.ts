@@ -40,8 +40,34 @@ export const SubmissionSourceSchema = z.discriminatedUnion('type', [
     branch: z.string().optional(),
     commitSha: z.string().optional(),
   }),
-  z.object({ type: z.literal('zip'), fileName: z.string(), commitSha: z.string().optional() }),
+  z.object({
+    type: z.literal('zip'),
+    fileName: z.string().optional(),
+    commitSha: z.string().optional(),
+  }),
 ]);
+
+/** P1 git history signals. Informational only: they never decide a score on their own. */
+export const GIT_FLAGS = ['single_commit', 'bulk_commit', 'last_minute'] as const;
+export const GitSignalsSchema = z.object({
+  commitCount: z.number().int().nonnegative(),
+  /** Distinct authors by email. Names only; emails are not stored. */
+  authorCount: z.number().int().nonnegative(),
+  topAuthors: z.array(z.object({ name: z.string(), commits: z.number().int().positive() })),
+  firstCommitAt: z.iso.datetime(),
+  lastCommitAt: z.iso.datetime(),
+  spanDays: z.number().nonnegative(),
+  /** Lines added, excluding lockfiles and node_modules. */
+  totalInsertions: z.number().int().nonnegative(),
+  /** Share of all insertions in the single biggest commit (0–1). */
+  largestCommitShare: z.number().min(0).max(1),
+  /** Share of all insertions made in the final 24 hours of history (0–1). */
+  lastDayShare: z.number().min(0).max(1),
+  flags: z.array(z.enum(GIT_FLAGS)),
+  /** True when history was longer than the analysed window. */
+  truncated: z.boolean(),
+});
+export type GitSignals = z.infer<typeof GitSignalsSchema>;
 
 export const PackageInfoSchema = z.object({
   /** Directory relative to repo root; `.` for the root package. */
@@ -112,13 +138,21 @@ export const ProjectManifestSchema = z.object({
   schemaVersion: z.literal(MANIFEST_SCHEMA_VERSION),
   source: SubmissionSourceSchema,
   supported: z.boolean(),
+  /** Directory the MERN project lives in (relative to repo root; `.` when at the root). */
+  rootDir: z.string(),
   /** Why the project is out of V1 scope; empty when `supported`. */
   unsupportedReasons: z.array(z.string()),
   layout: LayoutSchema,
-  packageManager: z.object({ name: PackageManagerSchema, lockfile: z.string().optional() }),
+  packageManager: z.object({
+    name: PackageManagerSchema,
+    lockfile: z.string().optional(),
+    source: z.enum(['package_manager_field', 'lockfile', 'default']),
+  }),
   node: z.object({
     version: NodeVersionSchema,
-    source: z.enum(['engines', 'nvmrc', 'lockfile_age', 'default']),
+    source: z.enum(['nvmrc', 'engines', 'lockfile_age', 'default']),
+    /** What the project asked for, e.g. `>=14` or `v18.17.0`. */
+    requested: z.string().optional(),
   }),
   packages: z.array(PackageInfoSchema),
   frontend: z
@@ -127,11 +161,22 @@ export const ProjectManifestSchema = z.object({
   backend: z
     .object({
       dir: z.string(),
-      entryFile: z.string(),
+      /** Null when no entry file could be found. */
+      entryFile: z.string().nullable(),
       language: LanguageSchema,
       mongo: z.enum(['mongoose', 'native', 'none']),
     })
     .optional(),
+  /** Size after excluding node_modules and .git. */
+  stats: z.object({
+    fileCount: z.number().int().nonnegative(),
+    totalBytes: z.number().int().nonnegative(),
+    /** Ignored folders that were present, e.g. a committed `node_modules`. */
+    ignoredDirs: z.array(z.string()),
+  }),
+  git: GitSignalsSchema.optional(),
+  /** Non-fatal observations from detection, e.g. "two lockfile types found". */
+  notes: z.array(z.string()),
   envVars: z.array(EnvVarSchema),
   routes: z.array(RouteSchema),
   models: z.array(ModelSchema),

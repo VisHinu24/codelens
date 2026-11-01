@@ -1,10 +1,7 @@
-// Static analysers (project detection, AST extraction, lint/security tools) arrive in Phases 2–3.
-// Each analyser takes a checked-out project directory and contributes to the ProjectManifest.
-import type { ProjectManifest } from '@codelens/shared';
-
-export type AnalyzerContext = { projectDir: string };
-
-export type Analyzer = (
-  ctx: AnalyzerContext,
-  manifest: Partial<ProjectManifest>,
-) => Promise<Partial<ProjectManifest>>;
+// Phase 2 (M1): fetch a project safely and detect what it is.
+export * from './tree';
+export * from './detect';
+export { IngestError, type IngestErrorCode } from './ingest/errors';
+export { cloneRepo, runGit, type CloneOptions, type CloneResult } from './ingest/git';
+export { collectGitSignals, computeSignals, parseGitLog } from './ingest/git-signals';
+export { extractZip, safeEntryPath, type ExtractResult } from './ingest/zip';

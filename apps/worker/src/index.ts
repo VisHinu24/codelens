@@ -6,14 +6,20 @@ import {
   storageConfigFromEnv,
 } from '@codelens/server';
 import { parseEnv, QUEUE_NAMES, ServerEnvSchema } from '@codelens/shared';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { z } from 'zod';
-import { createPipelineWorker } from './pipeline';
+import { createIngestStage, evaluationWorkDir } from './ingest';
+import { createPipelineWorker, type StageHandlers } from './pipeline';
 import { stubHandlers } from './stages';
 
 const env = parseEnv(
   ServerEnvSchema.extend({
     SANDBOX_RUNTIME: z.enum(['runsc', 'runc']).default('runc'),
     WORKER_CONCURRENCY: z.coerce.number().int().positive().default(4),
+    /** Where projects are cloned/unzipped while they're evaluated. */
+    WORK_DIR: z.string().default(join(tmpdir(), 'codelens-work')),
   }),
   process.env,
 );
@@ -22,8 +28,22 @@ const logger = createLogger('worker', { level: env.LOG_LEVEL });
 const storage = createStorage(storageConfigFromEnv(env));
 const queue = createEvaluationQueue({ redisUrl: env.REDIS_URL, prefix: env.QUEUE_PREFIX });
 
+// Real stages replace stubs phase by phase.
+const handlers: StageHandlers = {
+  ...stubHandlers,
+  ingest: createIngestStage({ workRoot: env.WORK_DIR }),
+};
+
 const worker = createPipelineWorker({
-  deps: { prisma, storage, queue, logger, handlers: stubHandlers },
+  deps: {
+    prisma,
+    storage,
+    queue,
+    logger,
+    handlers,
+    onFinished: (evaluationId) =>
+      rm(evaluationWorkDir(env.WORK_DIR, evaluationId), { recursive: true, force: true }),
+  },
   redisUrl: env.REDIS_URL,
   prefix: env.QUEUE_PREFIX,
   concurrency: env.WORKER_CONCURRENCY,
@@ -35,6 +55,7 @@ worker.on('ready', () =>
       queue: QUEUE_NAMES.evaluations,
       sandboxRuntime: env.SANDBOX_RUNTIME,
       concurrency: env.WORKER_CONCURRENCY,
+      workDir: env.WORK_DIR,
     },
     'worker ready',
   ),

@@ -28,7 +28,7 @@ import {
   type StageName,
   type StageStatus,
 } from '@codelens/shared';
-import { Worker, type Job } from 'bullmq';
+import { UnrecoverableError, Worker, type Job } from 'bullmq';
 
 export type StageContext = {
   evaluationId: string;
@@ -42,7 +42,13 @@ export type StageContext = {
 };
 
 export type StageOutcome =
-  | { status: 'completed'; artefacts?: Record<string, string> }
+  | {
+      status: 'completed';
+      /** Object-storage keys written, by name. A `manifest` key is also saved on the evaluation. */
+      artefacts?: Record<string, string>;
+      /** End the run early (e.g. unsupported stack): later stages are skipped with this reason. */
+      stopPipeline?: string;
+    }
   | { status: 'skipped'; reason: string };
 
 export type StageHandler = (ctx: StageContext) => Promise<StageOutcome>;
@@ -56,6 +62,8 @@ export type PipelineDeps = {
   logger: Logger;
   /** Looked up on every job, so tests can swap a handler at runtime. */
   handlers: StageHandlers;
+  /** Called once an evaluation completes or finally fails, e.g. to delete its work folder. */
+  onFinished?: (evaluationId: string) => Promise<void>;
 };
 
 const MAX_ERROR_LENGTH = 2000;
@@ -79,6 +87,26 @@ async function saveStageStatus(
   ]);
 }
 
+async function finished(deps: PipelineDeps, evaluationId: string, log: Logger) {
+  try {
+    await deps.onFinished?.(evaluationId);
+  } catch (err) {
+    log.warn({ err }, 'cleanup after evaluation failed');
+  }
+}
+
+async function complete(deps: PipelineDeps, evaluationId: string, log: Logger) {
+  const evaluation = await deps.prisma.evaluation.update({
+    where: { id: evaluationId },
+    data: { status: 'completed', finishedAt: new Date() },
+  });
+  const durationMs = evaluation.startedAt
+    ? evaluation.finishedAt!.getTime() - evaluation.startedAt.getTime()
+    : null;
+  log.info({ durationMs }, 'evaluation completed');
+  await finished(deps, evaluationId, log);
+}
+
 /** Enqueue the next stage, or mark the evaluation completed after the last one. */
 async function advance(deps: PipelineDeps, job: EvaluationJob, log: Logger) {
   const next = nextStage(job.stage);
@@ -86,14 +114,16 @@ async function advance(deps: PipelineDeps, job: EvaluationJob, log: Logger) {
     await enqueueStage(deps.queue, { ...job, stage: next });
     return;
   }
-  const evaluation = await deps.prisma.evaluation.update({
-    where: { id: job.evaluationId },
-    data: { status: 'completed', finishedAt: new Date() },
-  });
-  const durationMs = evaluation.startedAt
-    ? evaluation.finishedAt!.getTime() - evaluation.startedAt.getTime()
-    : null;
-  log.info({ durationMs }, 'evaluation completed');
+  await complete(deps, job.evaluationId, log);
+}
+
+/** Marks every stage after `stage` as skipped with `reason`, then completes the evaluation. */
+async function stopEarly(deps: PipelineDeps, job: EvaluationJob, reason: string, log: Logger) {
+  for (let s = nextStage(job.stage); s; s = nextStage(s)) {
+    await saveStageStatus(deps.prisma, job.evaluationId, s, { status: 'skipped', reason });
+  }
+  log.info({ reason }, 'pipeline stopped early');
+  await complete(deps, job.evaluationId, log);
 }
 
 export async function processStageJob(deps: PipelineDeps, job: Job<EvaluationJob>) {
@@ -133,6 +163,7 @@ export async function processStageJob(deps: PipelineDeps, job: Job<EvaluationJob
   log.info({ attempt }, 'stage started');
 
   const handler = deps.handlers[stage];
+  let stopReason: string | undefined;
   try {
     const outcome = await handler({
       evaluationId,
@@ -155,13 +186,22 @@ export async function processStageJob(deps: PipelineDeps, job: Job<EvaluationJob
         ? { status: 'completed', ...timing, artefacts: outcome.artefacts ?? {} }
         : { status: 'skipped', reason: outcome.reason, ...timing };
 
-    await saveStageStatus(deps.prisma, evaluationId, stage, status);
+    const manifestKey = outcome.status === 'completed' ? outcome.artefacts?.manifest : undefined;
+    await saveStageStatus(
+      deps.prisma,
+      evaluationId,
+      stage,
+      status,
+      manifestKey ? { manifestKey } : undefined,
+    );
     log.info({ durationMs: timing.durationMs, outcome: outcome.status }, 'stage finished');
+    if (outcome.status === 'completed') stopReason = outcome.stopPipeline;
   } catch (err) {
     const finishedAt = new Date();
     const durationMs = finishedAt.getTime() - startedAt.getTime();
     const message = (err instanceof Error ? err.message : String(err)).slice(0, MAX_ERROR_LENGTH);
-    const finalAttempt = attempt >= (job.opts.attempts ?? 1);
+    // UnrecoverableError (e.g. repo not found, too big) skips BullMQ's retries.
+    const finalAttempt = err instanceof UnrecoverableError || attempt >= (job.opts.attempts ?? 1);
     log.error({ err, attempt, finalAttempt, durationMs }, 'stage failed');
 
     if (finalAttempt) {
@@ -179,11 +219,13 @@ export async function processStageJob(deps: PipelineDeps, job: Job<EvaluationJob
         },
         { status: 'failed', finishedAt },
       );
+      await finished(deps, evaluationId, log);
     }
     throw err; // lets BullMQ retry, or mark the job failed on the last attempt
   }
 
-  await advance(deps, data, log);
+  if (stopReason) await stopEarly(deps, data, stopReason, log);
+  else await advance(deps, data, log);
 }
 
 export function createPipelineWorker(opts: {

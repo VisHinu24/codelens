@@ -7,7 +7,9 @@ import {
 } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import type { ServerEnv } from '@codelens/shared';
+import { createWriteStream } from 'node:fs';
 import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 export type StorageConfig = {
   endpoint: string;
@@ -70,6 +72,13 @@ export function createStorage(cfg: StorageConfig) {
         params: { Bucket, Key: key, Body: body, ContentType: contentType },
       }).done();
       return key;
+    },
+
+    /** Streams an object to a local file (e.g. an uploaded zip for extraction). */
+    async download(key: string, filePath: string) {
+      const res = await client.send(new GetObjectCommand({ Bucket, Key: key }));
+      await pipeline(res.Body as Readable, createWriteStream(filePath));
+      return filePath;
     },
 
     async exists(key: string) {

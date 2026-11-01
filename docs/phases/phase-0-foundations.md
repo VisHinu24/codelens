@@ -40,9 +40,9 @@ Legend: **P0** must ship · **P1** should ship · **P2** stretch
 
 ## 0.5 Benchmark set (start early, grows over time)
 
-- [ ] Collect 150 real MERN repos (student, hackathon, tutorial-based) — _0 / 150 so far_
-- [ ] Label each: layout, expected to run (y/n), known issues
-- [ ] Cover all 4 supported layouts and npm / yarn / pnpm
+- [ ] Collect 150 real MERN repos (student, hackathon, tutorial-based) — _91 / 150 so far (Phase 2)_
+- [x] Label each: layout, expected to run (y/n), known issues — _layout + PM labelled; "expected to run" needs someone to try each repo_
+- [x] Cover all 4 supported layouts and npm / yarn / pnpm
 - [x] Benchmark runner script that reports auto-run rate per build
 
 ---
@@ -52,7 +52,7 @@ Legend: **P0** must ship · **P1** should ship · **P2** stretch
 - [x] `docker compose up` brings up all infra
 - [x] Prisma migrations apply
 - [x] Contracts compile and are shared by API and worker
-- [ ] ≥ 50 benchmark repos labelled
+- [x] ≥ 50 benchmark repos labelled — _91 (Phase 2)_
 
 ---
 
@@ -71,13 +71,13 @@ Decisions made while building this phase:
 
 ## Status
 
-| Check                                                                  | State                              |
-| ---------------------------------------------------------------------- | ---------------------------------- |
-| Lint, format, type-check, tests (12), web build                        | Passing                            |
-| `docker compose up` (Postgres, Redis, SeaweedFS + bucket)              | Passing                            |
-| Migrations, seed (safe to re-run), schema matches migration            | Passing                            |
-| API `/health` reports the database up; a queued job reaches the worker | Passing                            |
-| S3 put/get/delete; wrong credentials rejected (403)                    | Passing                            |
-| Sandbox check (runc on Docker Desktop)                                 | Passing                            |
-| gVisor on a Linux worker host                                          | Not done: needs a Linux machine    |
-| Benchmark                                                              | Runner done; 0 / 50 repos labelled |
+| Check                                                                  | State                           |
+| ---------------------------------------------------------------------- | ------------------------------- |
+| Lint, format, type-check, tests (12), web build                        | Passing                         |
+| `docker compose up` (Postgres, Redis, SeaweedFS + bucket)              | Passing                         |
+| Migrations, seed (safe to re-run), schema matches migration            | Passing                         |
+| API `/health` reports the database up; a queued job reaches the worker | Passing                         |
+| S3 put/get/delete; wrong credentials rejected (403)                    | Passing                         |
+| Sandbox check (runc on Docker Desktop)                                 | Passing                         |
+| gVisor on a Linux worker host                                          | Not done: needs a Linux machine |
+| Benchmark                                                              | 91 repos labelled (Phase 2)     |

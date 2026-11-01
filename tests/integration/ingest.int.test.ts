@@ -1,0 +1,196 @@
+/**
+ * Real M1 ingest stage end to end: zip uploads (MERN, Next.js, malicious) and GitHub URLs.
+ * The URL tests need internet access.
+ */
+import { createApp } from '@codelens/api/app';
+import { prisma } from '@codelens/db';
+import {
+  createEvaluationQueue,
+  createLogger,
+  createStorage,
+  storageConfigFromEnv,
+} from '@codelens/server';
+import {
+  parseEnv,
+  ProjectManifestSchema,
+  ServerEnvSchema,
+  type EvaluationView,
+} from '@codelens/shared';
+import { createIngestStage } from '@codelens/worker/ingest';
+import { createPipelineWorker, type StageHandlers } from '@codelens/worker/pipeline';
+import { stubHandlers } from '@codelens/worker/stages';
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import request from 'supertest';
+import { afterAll, describe, expect, it } from 'vitest';
+import yazl from 'yazl';
+
+const env = parseEnv(ServerEnvSchema, process.env);
+const prefix = `test-${randomUUID().slice(0, 8)}`;
+const logger = createLogger('test', { level: 'silent' });
+const storage = createStorage(storageConfigFromEnv(env));
+// Two attempts, to prove submission errors skip the retry.
+const queue = createEvaluationQueue({ redisUrl: env.REDIS_URL, prefix, attempts: 2 });
+const workRoot = await mkdtemp(join(tmpdir(), 'codelens-int-'));
+const handlers: StageHandlers = { ...stubHandlers, ingest: createIngestStage({ workRoot }) };
+const worker = createPipelineWorker({
+  deps: {
+    prisma,
+    storage,
+    queue,
+    logger,
+    handlers,
+    onFinished: (id) => rm(join(workRoot, id), { recursive: true, force: true }),
+  },
+  redisUrl: env.REDIS_URL,
+  prefix,
+});
+const app = createApp({ prisma, queue, storage, logger, orgId: env.DEFAULT_ORG_ID });
+const submissionIds: string[] = [];
+
+afterAll(async () => {
+  await worker.close();
+  await queue.obliterate({ force: true });
+  await queue.close();
+  await prisma.submission.deleteMany({ where: { id: { in: submissionIds } } });
+  storage.destroy();
+  await rm(workRoot, { recursive: true, force: true });
+  await prisma.$disconnect();
+});
+
+async function makeZip(files: Record<string, string>): Promise<Buffer> {
+  const zip = new yazl.ZipFile();
+  for (const [name, content] of Object.entries(files)) zip.addBuffer(Buffer.from(content), name);
+  zip.end();
+  const chunks: Buffer[] = [];
+  for await (const c of zip.outputStream) chunks.push(c as Buffer);
+  return Buffer.concat(chunks);
+}
+
+async function submitZip(zip: Buffer) {
+  const res = await request(app)
+    .post('/evaluations')
+    .field('submitterName', 'Zip Student')
+    .attach('file', zip, 'project.zip');
+  expect(res.status).toBe(202);
+  submissionIds.push(res.body.submissionId);
+  return res.body.id as string;
+}
+
+async function submitUrl(repoUrl: string) {
+  const res = await request(app)
+    .post('/evaluations')
+    .send({ repoUrl, submitterName: 'URL Student' });
+  expect(res.status).toBe(202);
+  submissionIds.push(res.body.submissionId);
+  return res.body.id as string;
+}
+
+async function waitDone(id: string, timeoutMs = 90_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const res = await request(app).get(`/evaluations/${id}`);
+    if (res.body.status === 'completed' || res.body.status === 'failed')
+      return res.body as EvaluationView;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`Evaluation ${id} did not finish`);
+}
+
+const manifestOf = async (id: string) => {
+  const evaluation = await prisma.evaluation.findUniqueOrThrow({ where: { id } });
+  expect(evaluation.manifestKey).toBeTruthy();
+  return ProjectManifestSchema.parse(await storage.getJson(evaluation.manifestKey!));
+};
+
+const mernFiles = {
+  'shop-main/client/package.json': JSON.stringify({
+    dependencies: { react: '^18', 'react-scripts': '5' },
+  }),
+  'shop-main/client/src/App.js': 'export default () => null;',
+  'shop-main/server/package.json': JSON.stringify({
+    dependencies: { express: '^4', mongoose: '^8' },
+    scripts: { start: 'node index.js' },
+    engines: { node: '18.x' },
+  }),
+  'shop-main/server/index.js': "const app = require('express')(); app.listen(5000);",
+  'shop-main/server/package-lock.json': '{"lockfileVersion": 3}',
+  'shop-main/server/node_modules/express/index.js': '// committed by mistake',
+};
+
+describe('ingest stage', () => {
+  it('unzips a MERN project, detects it and saves the manifest', async () => {
+    const id = await submitZip(await makeZip(mernFiles));
+    const view = await waitDone(id);
+    expect(view.status).toBe('completed');
+    expect(view.stages.find((s) => s.name === 'ingest')?.artefacts?.manifest).toBe(
+      `${env.DEFAULT_ORG_ID}/${id}/manifest.json`,
+    );
+
+    const m = await manifestOf(id);
+    expect(m).toMatchObject({
+      supported: true,
+      layout: 'split_folders',
+      packageManager: { name: 'npm', lockfile: 'server/package-lock.json' },
+      node: { version: '18', source: 'engines' },
+      frontend: { dir: 'client', tool: 'cra' },
+      backend: { dir: 'server', entryFile: 'server/index.js', mongo: 'mongoose' },
+      stats: { fileCount: 5, ignoredDirs: ['node_modules'] },
+    });
+    expect(existsSync(join(workRoot, id))).toBe(false); // work folder cleaned up
+  });
+
+  it('stops early with a reason for an unsupported stack', async () => {
+    const id = await submitZip(
+      await makeZip({
+        'package.json': JSON.stringify({ dependencies: { next: '14', react: '18' } }),
+      }),
+    );
+    const view = await waitDone(id);
+    expect(view.status).toBe('completed');
+    expect(view.stages[0]!.state).toBe('completed');
+    for (const s of view.stages.slice(1)) {
+      expect(s.state).toBe('skipped');
+      expect(s.reason).toMatch(/not supported in V1: Next\.js/);
+    }
+    expect((await manifestOf(id)).supported).toBe(false);
+  });
+
+  it('fails a malicious zip without retrying', async () => {
+    const buf = await makeZip({ 'aa/bbbbbbbbb.txt': 'pwned' });
+    const evil = Buffer.from(
+      buf.toString('latin1').replaceAll('aa/bbbbbbbbb.txt', 'aa/../../x.txtxx'),
+      'latin1',
+    );
+    const view = await waitDone(await submitZip(evil));
+    expect(view.status).toBe('failed');
+    expect(view.stages[0]).toMatchObject({ state: 'failed', attempt: 1 });
+    expect(view.stages[0]!.error).toMatch(/unsafe path/);
+  });
+
+  it('clones a public GitHub repo and records git signals', async () => {
+    const id = await submitUrl('https://github.com/octocat/Hello-World');
+    const view = await waitDone(id);
+    expect(view.status).toBe('completed');
+    const m = await manifestOf(id);
+    expect(m.supported).toBe(false);
+    expect(m.unsupportedReasons[0]).toMatch(/No package\.json/);
+    expect(m.source).toMatchObject({
+      type: 'url',
+      commitSha: expect.stringMatching(/^[0-9a-f]{40}$/),
+    });
+    expect(m.git?.commitCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it('fails clearly for a repo that does not exist, without retrying', async () => {
+    const view = await waitDone(
+      await submitUrl('https://github.com/VisHinu24/no-such-repo-codelens-test'),
+    );
+    expect(view.status).toBe('failed');
+    expect(view.stages[0]).toMatchObject({ state: 'failed', attempt: 1 });
+    expect(view.stages[0]!.error).toMatch(/not found or not public/);
+  });
+});

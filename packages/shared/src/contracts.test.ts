@@ -84,15 +84,18 @@ describe('ProjectManifest', () => {
       schemaVersion: 1,
       source: { type: 'url', repoUrl: 'https://github.com/example/shop' },
       supported: true,
+      rootDir: '.',
       unsupportedReasons: [],
       layout: 'split_folders',
-      packageManager: { name: 'npm', lockfile: 'package-lock.json' },
+      packageManager: { name: 'npm', lockfile: 'package-lock.json', source: 'lockfile' },
       node: { version: '20', source: 'nvmrc' },
       packages: [
         { dir: 'client', role: 'frontend', dependencies: ['react'] },
         { dir: 'server', role: 'backend', dependencies: ['express', 'mongoose'] },
       ],
       backend: { dir: 'server', entryFile: 'server/index.js', language: 'js', mongo: 'mongoose' },
+      stats: { fileCount: 10, totalBytes: 1000, ignoredDirs: [] },
+      notes: [],
       envVars: [
         {
           key: 'MONGO_URI',
