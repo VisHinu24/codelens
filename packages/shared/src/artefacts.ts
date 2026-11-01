@@ -14,6 +14,12 @@ export const artefactKeys = (orgId: string, evaluationId: string) => {
     apiTraces: `${root}/api-traces.jsonl`,
     reportJson: `${root}/report.json`,
     reportPdf: `${root}/report.pdf`,
+    /** Raw output of one pipeline stage. */
+    stageResult: (stage: string) => `${root}/stages/${stage}.json`,
   };
 };
 export type ArtefactKeys = ReturnType<typeof artefactKeys>;
+
+/** Uploaded zips belong to the submission (re-runs reuse them), not to one evaluation. */
+export const submissionZipKey = (orgId: string, uploadId: string) =>
+  `${orgId}/uploads/${uploadId}/source.zip`;

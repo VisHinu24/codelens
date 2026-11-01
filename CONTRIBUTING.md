@@ -12,6 +12,33 @@ npm run db:seed
 
 Then run the services you need: `npm run dev:api`, `npm run dev:worker`, `npm run dev:web`.
 
+## API quick reference
+
+| Endpoint                        | What it does                                                                                                    |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `POST /evaluations` (JSON)      | `{ repoUrl, submitterName, branch?, commitSha?, cohortId? }`. Queues a new evaluation and returns `202 { id }`. |
+| `POST /evaluations` (multipart) | Field `file` (a .zip of 200 MB or less) plus `submitterName` and optional `cohortId`.                           |
+| `GET /evaluations/:id`          | Status, current stage, and each stage's state, timing, error or skip reason, and artefact keys.                 |
+| `POST /evaluations/:id/retry`   | Resumes a failed evaluation from the stage that failed. Finished stages are kept.                               |
+| `GET /health`                   | Database and queue reachability.                                                                                |
+
+```bash
+curl -X POST localhost:4000/evaluations -H 'content-type: application/json'   -d '{"repoUrl":"https://github.com/<owner>/<repo>","submitterName":"Asha"}'
+```
+
+## Pipeline rules (for anyone writing a stage)
+
+- Each stage is one BullMQ job. When it finishes, it enqueues the next stage.
+- A stage's result is saved to Postgres (`Evaluation.stageStatuses`) before the next stage is queued.
+- Completed and skipped stages never run again, so retries and re-delivered jobs are safe.
+- **Handlers must be idempotent:** the same input must write the same artefact keys. A worker crash can re-run a stage.
+- Write large outputs to S3 under `artefactKeys(org, evaluation)` and return their keys. Don't put large data in Postgres.
+
+## Tests
+
+- `npm test` runs the unit tests and needs no services.
+- `npm run test:integration` runs the full pipeline against real Postgres, Redis and S3, so run `npm run infra:up` first. It uses its own queue prefix, so a running dev worker won't pick up its jobs.
+
 ## Layout
 
 | Path                 | What it is                                                                                        |
@@ -19,6 +46,7 @@ Then run the services you need: `npm run dev:api`, `npm run dev:worker`, `npm ru
 | `apps/api`           | Express API: accepts submissions, serves reports                                                  |
 | `apps/worker`        | BullMQ worker: runs pipeline stages inside the sandbox                                            |
 | `apps/web`           | React + Vite evaluator UI                                                                         |
+| `packages/server`    | Node-only helpers for API + worker: logger, S3 storage, queue                                     |
 | `packages/shared`    | Zod contracts shared by everything (`ProjectManifest`, `EvidenceBundle`, `Finding`, stage status) |
 | `packages/db`        | Prisma schema, migrations, seed and client                                                        |
 | `packages/analyzers` | Static analysers (Phases 2–3)                                                                     |
@@ -52,5 +80,5 @@ Use [Conventional Commits](https://www.conventionalcommits.org/):
 ## Before pushing
 
 ```bash
-npm run lint && npm run format:check && npm run typecheck && npm test
+npm run lint && npm run format:check && npm run typecheck && npm test && npm run test:integration
 ```

@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./app": "./src/app.ts"
+  },
   "scripts": {
     "dev": "node --watch --env-file-if-exists=../../.env --import tsx src/index.ts",
     "start": "node --env-file-if-exists=../../.env --import tsx src/index.ts",
@@ -10,12 +13,16 @@
   },
   "dependencies": {
     "@codelens/db": "*",
+    "@codelens/server": "*",
     "@codelens/shared": "*",
     "bullmq": "^5.50.0",
     "express": "^5.1.0",
+    "multer": "^2.0.0",
+    "pino-http": "^10.4.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@types/express": "^5.0.0"
+    "@types/express": "^5.0.0",
+    "@types/multer": "^2.0.0"
   }
 }

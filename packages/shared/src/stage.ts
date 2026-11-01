@@ -15,17 +15,56 @@ export const STAGES = [
 export const StageNameSchema = z.enum(STAGES);
 export type StageName = z.infer<typeof StageNameSchema>;
 
-/** Every report section shows one of these; partial reports are first-class. */
+const timing = {
+  startedAt: z.iso.datetime(),
+  finishedAt: z.iso.datetime(),
+  durationMs: z.number().int().nonnegative(),
+};
+
+/**
+ * Per-stage state. `running` is transient; every report section ends as
+ * completed, skipped (with reason) or failed. Partial reports are first-class.
+ */
 export const StageStatusSchema = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('completed'), finishedAt: z.iso.datetime() }),
-  z.object({ status: z.literal('skipped'), reason: z.string().min(1) }),
+  z.object({
+    status: z.literal('running'),
+    startedAt: z.iso.datetime(),
+    attempt: z.number().int().positive(),
+  }),
+  z.object({
+    status: z.literal('completed'),
+    ...timing,
+    /** Object-storage keys this stage wrote, by name. */
+    artefacts: z.record(z.string(), z.string()).default({}),
+  }),
+  z.object({
+    status: z.literal('skipped'),
+    reason: z.string().min(1),
+    ...z.object(timing).partial().shape,
+  }),
   z.object({
     status: z.literal('failed'),
     error: z.string().min(1),
-    finishedAt: z.iso.datetime(),
+    attempt: z.number().int().positive(),
+    ...timing,
   }),
 ]);
 export type StageStatus = z.infer<typeof StageStatusSchema>;
 
 export const StageStatusMapSchema = z.partialRecord(StageNameSchema, StageStatusSchema);
 export type StageStatusMap = z.infer<typeof StageStatusMapSchema>;
+
+/** The stage after `stage`, or null when it's the last one. */
+export function nextStage(stage: StageName): StageName | null {
+  return STAGES[STAGES.indexOf(stage) + 1] ?? null;
+}
+
+/** Completed and skipped stages never re-run; that's what makes resume safe. */
+export function isStageDone(status: StageStatus | undefined): boolean {
+  return status?.status === 'completed' || status?.status === 'skipped';
+}
+
+/** First stage that hasn't finished, i.e. where a resumed run should start. */
+export function firstUnfinishedStage(statuses: StageStatusMap): StageName | null {
+  return STAGES.find((s) => !isStageDone(statuses[s])) ?? null;
+}
