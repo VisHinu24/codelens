@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { createIngestStage, evaluationWorkDir } from './ingest';
+import { createStaticAnalysisStage } from './static-analysis';
 import { createPipelineWorker, type StageHandlers } from './pipeline';
 import { stubHandlers } from './stages';
 
@@ -32,6 +33,7 @@ const queue = createEvaluationQueue({ redisUrl: env.REDIS_URL, prefix: env.QUEUE
 const handlers: StageHandlers = {
   ...stubHandlers,
   ingest: createIngestStage({ workRoot: env.WORK_DIR }),
+  static_analysis: createStaticAnalysisStage({ workRoot: env.WORK_DIR }),
 };
 
 const worker = createPipelineWorker({

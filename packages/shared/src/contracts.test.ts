@@ -111,6 +111,7 @@ describe('ProjectManifest', () => {
           path: '/api/auth/login',
           middleware: [],
           handler: { file: 'server/routes/auth.js', line: 10 },
+          declaredAt: { file: 'server/routes/auth.js', line: 10 },
         },
       ],
       models: [],

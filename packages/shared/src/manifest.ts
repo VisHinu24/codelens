@@ -85,6 +85,8 @@ export const EnvVarSchema = z.object({
   /** Where the key was found: code reads, `.env.example`, README, config files. */
   sources: z.array(SourceRefSchema),
   documented: z.boolean(),
+  /** Which side of the app reads it. */
+  scope: z.enum(['backend', 'frontend', 'both', 'unknown']).default('unknown'),
 });
 
 export const HTTP_METHODS = [
@@ -103,9 +105,16 @@ export const RouteSchema = z.object({
   method: z.enum(HTTP_METHODS),
   /** Full path after resolving `app.use(prefix, router)` mounts. */
   path: z.string().startsWith('/'),
+  /** Route-, router- and mount-level middleware, in the order Express runs it. */
   middleware: z.array(z.string()),
+  /** Where the handler function is defined (falls back to the route line when unresolved). */
   handler: SourceRefSchema,
+  /** Where the route itself is declared (`router.get(...)`). */
+  declaredAt: SourceRefSchema,
+  /** False when the router is never mounted on an app we could find. */
+  mounted: z.boolean().default(true),
 });
+export type Route = z.infer<typeof RouteSchema>;
 
 export const ModelFieldSchema = z.object({
   name: z.string(),
@@ -128,7 +137,34 @@ export const PageSchema = z.object({
   /** React Router path, e.g. `/products/:id`. */
   path: z.string(),
   component: z.string(),
+  /** File that defines the component, when it could be resolved. */
+  componentFile: z.string().optional(),
   location: SourceRefSchema,
+});
+
+/** A fetch/axios call in the frontend and the backend route it maps to. */
+export const ApiCallSchema = z.object({
+  id: z.string().min(1),
+  method: z.enum(HTTP_METHODS),
+  /** Normalised path with `:param` for dynamic parts, e.g. `/api/posts/:param`. */
+  path: z.string(),
+  /** True when the base URL couldn't be resolved, so only the path's tail is known. */
+  partial: z.boolean().default(false),
+  location: SourceRefSchema,
+  /** Matched backend route id, or null when nothing in the backend matches. */
+  routeId: z.string().nullable(),
+});
+export type ApiCall = z.infer<typeof ApiCallSchema>;
+
+export const ComponentSchema = z.object({ name: z.string(), location: SourceRefSchema });
+
+export const TestInfoSchema = z.object({
+  frameworks: z.array(z.string()),
+  testFiles: z.array(z.string()),
+  /** `it(...)` / `test(...)` calls found. */
+  testCases: z.number().int().nonnegative(),
+  /** Tests run after install, inside the sandbox (later phase). */
+  ran: z.boolean().default(false),
 });
 
 export const MANIFEST_SCHEMA_VERSION = 1;
@@ -179,6 +215,9 @@ export const ProjectManifestSchema = z.object({
   notes: z.array(z.string()),
   envVars: z.array(EnvVarSchema),
   routes: z.array(RouteSchema),
+  apiCalls: z.array(ApiCallSchema).default([]),
+  components: z.array(ComponentSchema).default([]),
+  tests: TestInfoSchema.optional(),
   models: z.array(ModelSchema),
   pages: z.array(PageSchema),
 });

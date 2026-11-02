@@ -25,6 +25,8 @@ import {
   StageStatusMapSchema,
   type ArtefactKeys,
   type EvaluationJob,
+  type Finding,
+  type PipelineModule,
   type StageName,
   type StageStatus,
 } from '@codelens/shared';
@@ -39,6 +41,8 @@ export type StageContext = {
   keys: ArtefactKeys;
   storage: Storage;
   log: Logger;
+  /** Replaces this module's findings for the evaluation (idempotent on re-runs). */
+  saveFindings: (module: PipelineModule, findings: Finding[]) => Promise<void>;
 };
 
 export type StageOutcome =
@@ -174,6 +178,23 @@ export async function processStageJob(deps: PipelineDeps, job: Job<EvaluationJob
       keys: artefactKeys(evaluation.submission.orgId, evaluationId),
       storage: deps.storage,
       log,
+      saveFindings: async (module, findings) => {
+        await deps.prisma.$transaction([
+          deps.prisma.finding.deleteMany({ where: { evaluationId, module } }),
+          deps.prisma.finding.createMany({
+            data: findings.map((f) => ({
+              evaluationId,
+              module,
+              category: f.category,
+              severity: f.severity,
+              title: f.title.slice(0, 500),
+              detail: f.detail.slice(0, 5000),
+              evidence: f.evidence,
+              source: f.source,
+            })),
+          }),
+        ]);
+      },
     });
     const finishedAt = new Date();
     const timing = {

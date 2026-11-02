@@ -8,13 +8,13 @@
  * Repos are cloned (read-only, hardened git) into benchmark/workdir and reused on
  * later runs. Nothing from the repos is executed.
  */
-import { cloneRepo, detectProject, loadTree } from '@codelens/analyzers';
+import { detectProject, loadTree } from '@codelens/analyzers';
 import type { ProjectManifest } from '@codelens/shared';
-import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { materialize, pool } from './clone';
 import { BenchmarkFileSchema, type BenchmarkRepo } from './schema';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -37,27 +37,6 @@ type Row = {
   reasons: string;
   error?: string;
 };
-
-async function materialize(repo: BenchmarkRepo) {
-  const dir = join(here, 'workdir', repo.id);
-  const src = join(dir, 'src');
-  const metaPath = join(dir, 'meta.json');
-  const want = repo.commit ?? 'HEAD';
-  if (existsSync(metaPath)) {
-    const meta = JSON.parse(await readFile(metaPath, 'utf8'));
-    if (meta.url === repo.repoUrl && meta.want === want) return { src, commitSha: meta.commitSha };
-  }
-  await rm(dir, { recursive: true, force: true });
-  await mkdir(dir, { recursive: true });
-  const res = await cloneRepo({
-    url: repo.repoUrl,
-    dest: src,
-    commitSha: repo.commit,
-    depth: repo.commit ? undefined : 1,
-  });
-  await writeFile(metaPath, JSON.stringify({ url: repo.repoUrl, want, commitSha: res.commitSha }));
-  return { src, commitSha: res.commitSha };
-}
 
 async function evaluate(repo: BenchmarkRepo): Promise<Row> {
   const base = { id: repo.id, expected: repo.layout, pmExpected: repo.packageManager };
@@ -88,20 +67,6 @@ async function evaluate(repo: BenchmarkRepo): Promise<Row> {
       error: (e as Error).message,
     };
   }
-}
-
-async function pool<T, R>(items: T[], size: number, fn: (t: T) => Promise<R>) {
-  const out: R[] = new Array(items.length);
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(size, items.length) }, async () => {
-      while (next < items.length) {
-        const i = next++;
-        out[i] = await fn(items[i]!);
-      }
-    }),
-  );
-  return out;
 }
 
 const file = BenchmarkFileSchema.parse(JSON.parse(await readFile(args.repos!, 'utf8')));

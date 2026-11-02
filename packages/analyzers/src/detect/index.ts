@@ -171,6 +171,8 @@ export async function detectProject(
     routes: [],
     models: [],
     pages: [],
+    apiCalls: [],
+    components: [],
   };
   return ProjectManifestSchema.parse(manifest);
 }

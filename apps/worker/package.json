@@ -6,7 +6,8 @@
   "exports": {
     "./pipeline": "./src/pipeline.ts",
     "./stages": "./src/stages.ts",
-    "./ingest": "./src/ingest.ts"
+    "./ingest": "./src/ingest.ts",
+    "./static-analysis": "./src/static-analysis.ts"
   },
   "scripts": {
     "dev": "node --watch --env-file-if-exists=../../.env --import tsx src/index.ts",

@@ -1,0 +1,18 @@
+{
+  "checkedBy": "claude (read the route source by hand, independent of the extractor)",
+  "routes": [
+    "POST /api/auth/register",
+    "POST /api/auth/login",
+    "GET /api/auth/profile",
+    "POST /api/health",
+    "GET /api/personalization",
+    "GET /api/progress",
+    "POST /api/workouts",
+    "GET /api/workouts",
+    "PUT /api/workouts/:id",
+    "DELETE /api/workouts/:id",
+    "POST /api/workout-tracking",
+    "GET /api/workout-tracking",
+    "GET /"
+  ]
+}

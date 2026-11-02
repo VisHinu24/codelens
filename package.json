@@ -26,7 +26,8 @@
     "db:seed": "npm run seed -w @codelens/db",
     "bench": "tsx benchmark/run.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "bench:detect": "tsx benchmark/detect.ts"
+    "bench:detect": "tsx benchmark/detect.ts",
+    "bench:static": "tsx benchmark/static.ts"
   },
   "devDependencies": {
     "@codelens/analyzers": "*",

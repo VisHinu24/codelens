@@ -19,6 +19,7 @@ import {
 import { createIngestStage } from '@codelens/worker/ingest';
 import { createPipelineWorker, type StageHandlers } from '@codelens/worker/pipeline';
 import { stubHandlers } from '@codelens/worker/stages';
+import { createStaticAnalysisStage } from '@codelens/worker/static-analysis';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -35,7 +36,18 @@ const storage = createStorage(storageConfigFromEnv(env));
 // Two attempts, to prove submission errors skip the retry.
 const queue = createEvaluationQueue({ redisUrl: env.REDIS_URL, prefix, attempts: 2 });
 const workRoot = await mkdtemp(join(tmpdir(), 'codelens-int-'));
-const handlers: StageHandlers = { ...stubHandlers, ingest: createIngestStage({ workRoot }) };
+const staticStage = createStaticAnalysisStage({ workRoot, audit: false });
+/** Set to true to delete the work folder before static analysis (simulates another worker). */
+let wipeBeforeStatic = false;
+const handlers: StageHandlers = {
+  ...stubHandlers,
+  ingest: createIngestStage({ workRoot }),
+  static_analysis: async (ctx) => {
+    if (wipeBeforeStatic)
+      await rm(join(workRoot, ctx.evaluationId), { recursive: true, force: true });
+    return staticStage(ctx);
+  },
+};
 const worker = createPipelineWorker({
   deps: {
     prisma,
@@ -106,6 +118,7 @@ const manifestOf = async (id: string) => {
   return ProjectManifestSchema.parse(await storage.getJson(evaluation.manifestKey!));
 };
 
+const NL = String.fromCharCode(10);
 const mernFiles = {
   'shop-main/client/package.json': JSON.stringify({
     dependencies: { react: '^18', 'react-scripts': '5' },
@@ -116,10 +129,87 @@ const mernFiles = {
     scripts: { start: 'node index.js' },
     engines: { node: '18.x' },
   }),
-  'shop-main/server/index.js': "const app = require('express')(); app.listen(5000);",
+  'shop-main/server/index.js': [
+    "const express = require('express');",
+    "const cors = require('cors');",
+    'const app = express();',
+    'app.use(cors());',
+    "app.use('/api/items', require('./routes/items'));",
+    'app.listen(5000);',
+  ].join(NL),
+  'shop-main/server/routes/items.js': [
+    "const router = require('express').Router();",
+    "const Item = require('../models/Item');",
+    "router.get('/', async (req, res) => res.json(await Item.find()));",
+    "router.post('/', async (req, res) => res.json(await Item.create(req.body)));",
+    "router.delete('/:id', async (req, res) => res.json(await Item.findOne({ name: req.body.name })));",
+    'module.exports = router;',
+  ].join(NL),
+  'shop-main/server/models/Item.js': [
+    "const mongoose = require('mongoose');",
+    "module.exports = mongoose.model('Item', new mongoose.Schema({ name: { type: String, required: true } }));",
+  ].join(NL),
   'shop-main/server/package-lock.json': '{"lockfileVersion": 3}',
   'shop-main/server/node_modules/express/index.js': '// committed by mistake',
 };
+
+describe('static analysis stage', () => {
+  it('extracts routes and models, saves the report and stores findings', async () => {
+    const id = await submitZip(await makeZip(mernFiles));
+    const view = await waitDone(id);
+    expect(view.status).toBe('completed');
+    const stage = view.stages.find((s) => s.name === 'static_analysis')!;
+    expect(stage.state).toBe('completed');
+    expect(Object.keys(stage.artefacts ?? {})).toEqual(
+      expect.arrayContaining([
+        'manifest',
+        'report',
+        'findings',
+        'evidence',
+        'importGraph',
+        'eslint',
+      ]),
+    );
+
+    const m = await manifestOf(id);
+    expect(m.routes.map((r) => `${r.method} ${r.path}`).sort()).toEqual([
+      'DELETE /api/items/:id',
+      'GET /api/items',
+      'POST /api/items',
+    ]);
+    expect(m.models.map((x) => x.name)).toEqual(['Item']);
+
+    const report = await storage.getJson<{ counts: { routes: number }; durationMs: number }>(
+      stage.artefacts!.report!,
+    );
+    expect(report.counts.routes).toBe(3);
+
+    const rows = await prisma.finding.findMany({ where: { evaluationId: id, module: 'M2' } });
+    const titles = rows.map((r) => r.title);
+    expect(titles).toEqual(
+      expect.arrayContaining([
+        'CORS allows any origin',
+        'POST /api/items has no auth middleware',
+        'Query built from raw request data',
+      ]),
+    );
+    expect(
+      rows.every((r) => r.source === 'deterministic' && (r.evidence as string[]).length > 0),
+    ).toBe(true);
+  });
+
+  it('fetches the source again when the work folder is gone', async () => {
+    wipeBeforeStatic = true;
+    try {
+      const id = await submitZip(await makeZip(mernFiles));
+      const view = await waitDone(id);
+      expect(view.stages.find((s) => s.name === 'static_analysis')?.state).toBe('completed');
+      expect((await manifestOf(id)).routes).toHaveLength(3);
+    } finally {
+      wipeBeforeStatic = false;
+    }
+  });
+});
 
 describe('ingest stage', () => {
   it('unzips a MERN project, detects it and saves the manifest', async () => {
@@ -138,7 +228,7 @@ describe('ingest stage', () => {
       node: { version: '18', source: 'engines' },
       frontend: { dir: 'client', tool: 'cra' },
       backend: { dir: 'server', entryFile: 'server/index.js', mongo: 'mongoose' },
-      stats: { fileCount: 5, ignoredDirs: ['node_modules'] },
+      stats: { fileCount: 7, ignoredDirs: ['node_modules'] },
     });
     expect(existsSync(join(workRoot, id))).toBe(false); // work folder cleaned up
   });

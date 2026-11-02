@@ -14,6 +14,8 @@ export const artefactKeys = (orgId: string, evaluationId: string) => {
     apiTraces: `${root}/api-traces.jsonl`,
     reportJson: `${root}/report.json`,
     reportPdf: `${root}/report.pdf`,
+    /** Static analysis outputs (report, findings, evidence, ...). */
+    staticFile: (name: string) => `${root}/static/${name}`,
     /** Raw output of one pipeline stage. */
     stageResult: (stage: string) => `${root}/stages/${stage}.json`,
   };

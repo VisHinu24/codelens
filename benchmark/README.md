@@ -47,6 +47,16 @@ npm run bench:detect
 
 This clones each repo into `benchmark/workdir/` (read-only, using the same hardened git settings as the worker, with nothing executed), runs detection and compares layout and package manager with the labels. It fails if layout accuracy is below 95% or any repo crashes. Clones are reused on later runs.
 
+## Static analysis (Phase 3 gate)
+
+```bash
+npm run bench:static                 # all supported repos, with ESLint + npm audit
+npm run bench:static -- --no-audit   # offline
+npm run bench:static -- --only <id>  # one repo, printing every extracted route
+```
+
+This times detection + static analysis per repo (gate: 3 minutes each) and compares extracted routes with the hand-checked lists in [`routes/`](routes). Each list is `{ "routes": ["GET /api/users/:id", ...] }`; param names don't matter. Add a list by reading the repo's route files and mounts by hand. Don't copy the extractor's output, or the check proves nothing.
+
 ## Running
 
 ```bash
