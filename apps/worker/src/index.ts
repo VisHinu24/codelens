@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { createIngestStage, evaluationWorkDir } from './ingest';
 import { createStaticAnalysisStage } from './static-analysis';
+import { reapSandboxes, sandboxConfigFromEnv } from '@codelens/sandbox';
 import { createPipelineWorker, type StageHandlers } from './pipeline';
 import { stubHandlers } from './stages';
 
@@ -63,6 +64,15 @@ worker.on('ready', () =>
   ),
 );
 worker.on('error', (err) => logger.error({ err }, 'worker error'));
+
+// Crash safety: remove sandboxes a previous (crashed) worker left behind, now and every 5 minutes.
+const sandbox = sandboxConfigFromEnv(process.env);
+const reap = () =>
+  reapSandboxes(sandbox.docker)
+    .then((removed) => removed.length && logger.warn({ removed }, 'removed expired sandboxes'))
+    .catch((err) => logger.warn({ err }, 'sandbox reaper failed'));
+void reap();
+setInterval(reap, 5 * 60_000).unref();
 
 const shutdown = async () => {
   logger.info('shutting down');

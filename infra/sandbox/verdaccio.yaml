@@ -1,0 +1,38 @@
+# npm proxy/cache for sandbox installs. The only thing a sandbox can reach during install.
+# Read-only for sandboxes: nobody can log in, publish or unpublish, so one evaluation
+# can't plant a package that another evaluation then installs.
+storage: /verdaccio/storage/data
+
+auth:
+  htpasswd:
+    file: /verdaccio/storage/htpasswd
+    max_users: -1 # no sign-ups
+
+uplinks:
+  npmjs:
+    url: https://registry.npmjs.org/
+    timeout: 60s
+    maxage: 10m
+    cache: true
+
+packages:
+  '@*/*':
+    access: $all
+    publish: $authenticated # with max_users -1 nobody can authenticate
+    unpublish: $authenticated # with max_users -1 nobody can authenticate
+    proxy: npmjs
+  '**':
+    access: $all
+    publish: $authenticated # with max_users -1 nobody can authenticate
+    unpublish: $authenticated # with max_users -1 nobody can authenticate
+    proxy: npmjs
+
+server:
+  keepAliveTimeout: 60
+
+web:
+  enable: false
+
+logs: { type: stdout, format: pretty, level: warn }
+
+max_body_size: 50mb

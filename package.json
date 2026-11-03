@@ -27,12 +27,15 @@
     "bench": "tsx benchmark/run.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "bench:detect": "tsx benchmark/detect.ts",
-    "bench:static": "tsx benchmark/static.ts"
+    "bench:static": "tsx benchmark/static.ts",
+    "sandbox:images": "tsx packages/sandbox/scripts/images.ts",
+    "test:sandbox": "vitest run --config vitest.sandbox.config.ts"
   },
   "devDependencies": {
     "@codelens/analyzers": "*",
     "@codelens/api": "*",
     "@codelens/db": "*",
+    "@codelens/sandbox": "*",
     "@codelens/server": "*",
     "@codelens/shared": "*",
     "@codelens/worker": "*",

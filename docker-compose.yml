@@ -5,6 +5,7 @@ services:
   postgres:
     # Postgres 16 with pgvector preinstalled (needed for code search in Phase 10).
     image: pgvector/pgvector:pg16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-codelens}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-codelens}
@@ -19,6 +20,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     command: ['redis-server', '--appendonly', 'yes']
     ports: ['6379:6379']
     volumes: [redis-data:/data]
@@ -33,6 +35,7 @@ services:
   # Credentials live in infra/seaweedfs/s3.json and must match S3_* in .env.
   s3:
     image: chrislusf/seaweedfs:4.50
+    restart: unless-stopped
     command:
       - server
       - -dir=/data

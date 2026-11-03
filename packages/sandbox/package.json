@@ -1,0 +1,17 @@
+{
+  "name": "@codelens/sandbox",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Disposable, locked-down Docker sandboxes for running untrusted student projects.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@codelens/shared": "*",
+    "tar": "^7.4.0"
+  }
+}

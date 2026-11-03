@@ -39,6 +39,10 @@ curl -X POST localhost:4000/evaluations -H 'content-type: application/json'   -d
 - `npm test` runs the unit tests and needs no services.
 - `npm run test:integration` runs the full pipeline against real Postgres, Redis and S3, so run `npm run infra:up` first. It uses its own queue prefix, so a running dev worker won't pick up its jobs.
 
+## Sandbox
+
+Evaluated projects run only inside sandboxes (`packages/sandbox`). Set the host in `.env` (see [docs/dev/sandbox-host.md](docs/dev/sandbox-host.md)), build the images once with `npm run sandbox:images`, and run the malicious-repo suite with `npm run test:sandbox`. **Never run a student project, or the fixtures in `tests/sandbox/fixtures`, outside a sandbox.**
+
 ## Layout
 
 | Path                 | What it is                                                                                        |
@@ -46,6 +50,7 @@ curl -X POST localhost:4000/evaluations -H 'content-type: application/json'   -d
 | `apps/api`           | Express API: accepts submissions, serves reports                                                  |
 | `apps/worker`        | BullMQ worker: runs pipeline stages inside the sandbox                                            |
 | `apps/web`           | React + Vite evaluator UI                                                                         |
+| `packages/sandbox`   | Disposable, locked-down Docker sandboxes (gVisor) for running student projects                    |
 | `packages/server`    | Node-only helpers for API + worker: logger, S3 storage, queue                                     |
 | `packages/shared`    | Zod contracts shared by everything (`ProjectManifest`, `EvidenceBundle`, `Finding`, stage status) |
 | `packages/db`        | Prisma schema, migrations, seed and client                                                        |

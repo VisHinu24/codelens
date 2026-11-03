@@ -17,6 +17,7 @@
   "dependencies": {
     "@codelens/analyzers": "*",
     "@codelens/db": "*",
+    "@codelens/sandbox": "*",
     "@codelens/server": "*",
     "@codelens/shared": "*",
     "bullmq": "^5.50.0",

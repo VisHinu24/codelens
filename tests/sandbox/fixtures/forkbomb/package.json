@@ -1,0 +1,7 @@
+{
+  "name": "forkbomb",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "sh bomb.sh"
+  }
+}
