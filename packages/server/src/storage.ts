@@ -60,6 +60,13 @@ export function createStorage(cfg: StorageConfig) {
       return key;
     },
 
+    async putText(key: string, text: string, contentType = 'text/plain; charset=utf-8') {
+      await client.send(
+        new PutObjectCommand({ Bucket, Key: key, Body: text, ContentType: contentType }),
+      );
+      return key;
+    },
+
     async getJson<T = unknown>(key: string): Promise<T> {
       const res = await client.send(new GetObjectCommand({ Bucket, Key: key }));
       return JSON.parse(await res.Body!.transformToString()) as T;

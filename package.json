@@ -29,7 +29,8 @@
     "bench:detect": "tsx benchmark/detect.ts",
     "bench:static": "tsx benchmark/static.ts",
     "sandbox:images": "tsx packages/sandbox/scripts/images.ts",
-    "test:sandbox": "vitest run --config vitest.sandbox.config.ts"
+    "test:sandbox": "vitest run --config vitest.sandbox.config.ts",
+    "bench:install": "node --env-file-if-exists=.env --import tsx benchmark/install.ts"
   },
   "devDependencies": {
     "@codelens/analyzers": "*",
@@ -37,6 +38,7 @@
     "@codelens/db": "*",
     "@codelens/sandbox": "*",
     "@codelens/server": "*",
+    "@codelens/setup": "*",
     "@codelens/shared": "*",
     "@codelens/worker": "*",
     "@eslint/js": "^9.30.0",

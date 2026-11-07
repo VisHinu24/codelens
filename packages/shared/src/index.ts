@@ -8,3 +8,4 @@ export * from './rubric';
 export * from './queue';
 export * from './env';
 export * from './api';
+export * from './findings-builder';

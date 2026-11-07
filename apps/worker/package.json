@@ -7,7 +7,8 @@
     "./pipeline": "./src/pipeline.ts",
     "./stages": "./src/stages.ts",
     "./ingest": "./src/ingest.ts",
-    "./static-analysis": "./src/static-analysis.ts"
+    "./static-analysis": "./src/static-analysis.ts",
+    "./setup": "./src/setup.ts"
   },
   "scripts": {
     "dev": "node --watch --env-file-if-exists=../../.env --import tsx src/index.ts",
@@ -19,6 +20,7 @@
     "@codelens/db": "*",
     "@codelens/sandbox": "*",
     "@codelens/server": "*",
+    "@codelens/setup": "*",
     "@codelens/shared": "*",
     "bullmq": "^5.50.0",
     "zod": "^4.0.0"
