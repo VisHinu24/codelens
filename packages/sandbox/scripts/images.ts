@@ -5,7 +5,7 @@
  *   npm run sandbox:images -- --node 20 --mongo 7.0
  *
  * The build context is streamed over stdin, so it works the same with Docker Desktop
- * and with `SANDBOX_DOCKER="wsl.exe -d Ubuntu -- docker"`.
+ * and with `SANDBOX_DOCKER="wsl.exe -d Ubuntu --exec docker"`.
  */
 import { dirname, join } from 'node:path';
 import type { Readable } from 'node:stream';

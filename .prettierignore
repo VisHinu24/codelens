@@ -5,3 +5,4 @@ package-lock.json
 packages/db/prisma/migrations
 benchmark/workdir
 docs/PRD.md
+tests/sandbox/fixtures/boot/tier4-broken

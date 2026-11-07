@@ -53,11 +53,11 @@ Tick each box when it's done. Don't start Phase 5 until the exit gate passes.
 
 `SANDBOX_DOCKER` and `SANDBOX_RUNTIME` in `.env` choose the host (see [sandbox-host.md](../dev/sandbox-host.md)):
 
-| Setup                              | Settings                                  | Status                                                        |
-| ---------------------------------- | ----------------------------------------- | ------------------------------------------------------------- |
-| WSL2 Ubuntu + gVisor (this laptop) | `"wsl.exe -d Ubuntu -- docker"` + `runsc` | Set up via `scripts/wsl-sandbox-setup.sh`; **current `.env`** |
-| Docker Desktop                     | `docker` + `runc`                         | Works; weaker isolation (dev only)                            |
-| Linux server / CI                  | `docker` + `runsc`                        | CI job added (GitHub Actions, gVisor)                         |
+| Setup                              | Settings                                      | Status                                                        |
+| ---------------------------------- | --------------------------------------------- | ------------------------------------------------------------- |
+| WSL2 Ubuntu + gVisor (this laptop) | `"wsl.exe -d Ubuntu --exec docker"` + `runsc` | Set up via `scripts/wsl-sandbox-setup.sh`; **current `.env`** |
+| Docker Desktop                     | `docker` + `runc`                             | Works; weaker isolation (dev only)                            |
+| Linux server / CI                  | `docker` + `runsc`                            | CI job added (GitHub Actions, gVisor)                         |
 
 ## Build notes
 

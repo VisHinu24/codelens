@@ -6,6 +6,7 @@ export {
   removeVolume,
   Sandbox,
   sandboxLimiter,
+  volumeExists,
   type ExecResult,
   type KillReason,
   type SandboxOptions,

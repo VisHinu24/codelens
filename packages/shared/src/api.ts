@@ -52,6 +52,21 @@ export const BranchSchema = z
 
 export const CommitShaSchema = z.string().regex(/^[0-9a-f]{7,40}$/i, 'Invalid commit SHA');
 
+/**
+ * Evaluator-supplied .env values (PRD M3a). Optional: projects are tested without them.
+ * Encrypted at rest, injected only into the sandbox at run time, never logged or sent to an LLM.
+ */
+export const EnvValuesSchema = z
+  .record(
+    z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/, 'Env keys are UPPER_SNAKE_CASE'),
+    z.string().max(8192),
+  )
+  .refine((v) => Object.keys(v).length <= 100, 'At most 100 env values');
+export type EnvValues = z.infer<typeof EnvValuesSchema>;
+
+/** Body of `PUT /evaluations/:id/env`: re-runs only runtime and API testing with these values. */
+export const SetEvaluationEnvSchema = z.strictObject({ env: EnvValuesSchema });
+
 const submitter = {
   submitterName: z.string().trim().min(1).max(200),
   cohortId: z.string().min(1).max(64).optional(),
@@ -62,12 +77,29 @@ export const CreateUrlEvaluationSchema = z.strictObject({
   repoUrl: RepoUrlSchema,
   branch: BranchSchema.optional(),
   commitSha: CommitShaSchema.optional(),
+  env: EnvValuesSchema.optional(),
   ...submitter,
 });
 export type CreateUrlEvaluation = z.input<typeof CreateUrlEvaluationSchema>;
 
 /** Text fields of the multipart `POST /evaluations` zip upload (file field: `file`). */
-export const CreateZipEvaluationFieldsSchema = z.strictObject(submitter);
+export const CreateZipEvaluationFieldsSchema = z.strictObject({
+  ...submitter,
+  /** Optional .env values as a JSON object string (multipart fields are text). */
+  env: z
+    .string()
+    .max(200_000)
+    .transform((text, ctx) => {
+      try {
+        return JSON.parse(text) as unknown;
+      } catch {
+        ctx.addIssue({ code: 'custom', message: 'env must be a JSON object' });
+        return z.NEVER;
+      }
+    })
+    .pipe(EnvValuesSchema)
+    .optional(),
+});
 
 export const EvaluationIdParamsSchema = z.strictObject({
   id: z.string().regex(/^[a-z0-9]{20,32}$/, 'Invalid evaluation id'),
@@ -99,6 +131,8 @@ export type EvaluationView = {
   finishedAt: string | null;
   durationMs: number | null;
   stages: StageView[];
+  /** Set on a re-run with new env values: stages 1–3 were reused from this evaluation. */
+  rerunOf: string | null;
   submission: {
     id: string;
     submitterName: string;
@@ -107,5 +141,7 @@ export type EvaluationView = {
     branch: string | null;
     commitSha: string | null;
     cohortId: string | null;
+    /** Names of the evaluator-supplied env values (never the values). */
+    envKeys: string[];
   };
 };

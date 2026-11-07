@@ -30,7 +30,8 @@
     "bench:static": "tsx benchmark/static.ts",
     "sandbox:images": "tsx packages/sandbox/scripts/images.ts",
     "test:sandbox": "vitest run --config vitest.sandbox.config.ts",
-    "bench:install": "node --env-file-if-exists=.env --import tsx benchmark/install.ts"
+    "bench:install": "node --env-file-if-exists=.env --import tsx benchmark/install.ts",
+    "bench:boot": "node --env-file-if-exists=.env --import tsx benchmark/boot.ts"
   },
   "devDependencies": {
     "@codelens/analyzers": "*",

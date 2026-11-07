@@ -1,0 +1,19 @@
+{
+  "name": "@codelens/runtime",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "M3a/M4: boots a project in the sandbox with synthesised env, the shim and the fallback ladder.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@codelens/analyzers": "*",
+    "@codelens/sandbox": "*",
+    "@codelens/setup": "*",
+    "@codelens/shared": "*"
+  }
+}

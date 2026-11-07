@@ -8,7 +8,8 @@
     "./stages": "./src/stages.ts",
     "./ingest": "./src/ingest.ts",
     "./static-analysis": "./src/static-analysis.ts",
-    "./setup": "./src/setup.ts"
+    "./setup": "./src/setup.ts",
+    "./runtime": "./src/runtime.ts"
   },
   "scripts": {
     "dev": "node --watch --env-file-if-exists=../../.env --import tsx src/index.ts",
@@ -18,6 +19,7 @@
   "dependencies": {
     "@codelens/analyzers": "*",
     "@codelens/db": "*",
+    "@codelens/runtime": "*",
     "@codelens/sandbox": "*",
     "@codelens/server": "*",
     "@codelens/setup": "*",

@@ -4,7 +4,16 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['**/node_modules/**', '**/dist/**', '**/coverage/**', 'benchmark/workdir/**'] },
+  {
+    ignores: [
+      '**/node_modules/**',
+      '**/dist/**',
+      '**/coverage/**',
+      'benchmark/workdir/**',
+      // Student-style projects the boot tests run (one is broken on purpose).
+      'tests/sandbox/fixtures/boot/**',
+    ],
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -16,7 +25,12 @@ export default tseslint.config(
   },
   {
     // Plain CommonJS that runs inside the sandbox (watcher) or is deliberately hostile (fixtures).
-    files: ['infra/sandbox/**/*.cjs', 'tests/sandbox/fixtures/**/*.js'],
+    files: [
+      'infra/sandbox/**/*.cjs',
+      'packages/runtime/shim/**/*.cjs',
+      'packages/runtime/src/__fixtures__/**/*.cjs',
+      'tests/sandbox/fixtures/**/*.js',
+    ],
     languageOptions: { sourceType: 'commonjs', globals: globals.node },
     rules: {
       '@typescript-eslint/no-require-imports': 'off',

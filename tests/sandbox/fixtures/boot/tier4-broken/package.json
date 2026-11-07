@@ -1,0 +1,6 @@
+{
+  "name": "tier4-broken",
+  "private": true,
+  "main": "server.js",
+  "dependencies": { "express": "^4.21.0" }
+}

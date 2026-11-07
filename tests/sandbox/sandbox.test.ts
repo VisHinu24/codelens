@@ -3,7 +3,7 @@
  * Needs a Docker host with the sandbox images (`npm run sandbox:images`).
  *
  *   npm run test:sandbox                                   # Docker Desktop (runc)
- *   SANDBOX_DOCKER="wsl.exe -d Ubuntu -- docker" SANDBOX_RUNTIME=runsc npm run test:sandbox   # gVisor
+ *   SANDBOX_DOCKER="wsl.exe -d Ubuntu --exec docker" SANDBOX_RUNTIME=runsc npm run test:sandbox   # gVisor
  */
 import {
   reapSandboxes,

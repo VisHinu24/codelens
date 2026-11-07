@@ -1,0 +1,9 @@
+{
+  "name": "tier3-esm-crash",
+  "private": true,
+  "type": "module",
+  "main": "app.js",
+  "dependencies": {
+    "express": "^4.21.0"
+  }
+}
