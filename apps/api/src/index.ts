@@ -1,33 +1,36 @@
 import { prisma } from '@codelens/db';
-import { MANIFEST_SCHEMA_VERSION, parseEnv, ServerEnvSchema, STAGES } from '@codelens/shared';
-import express from 'express';
+import {
+  createEvaluationQueue,
+  createLogger,
+  createStorage,
+  storageConfigFromEnv,
+} from '@codelens/server';
+import { parseEnv, ServerEnvSchema } from '@codelens/shared';
 import { z } from 'zod';
+import { createApp } from './app';
 
 const env = parseEnv(
   ServerEnvSchema.extend({ API_PORT: z.coerce.number().int().default(4000) }),
   process.env,
 );
 
-const app = express();
-app.use(express.json({ limit: '1mb' }));
+const logger = createLogger('api', { level: env.LOG_LEVEL });
+const storage = createStorage(storageConfigFromEnv(env));
+const queue = createEvaluationQueue({ redisUrl: env.REDIS_URL, prefix: env.QUEUE_PREFIX });
 
-app.get('/health', async (_req, res) => {
-  let database: 'ok' | 'down' = 'ok';
-  try {
-    await prisma.$queryRaw`SELECT 1`;
-  } catch {
-    database = 'down';
-  }
-  res.status(database === 'ok' ? 200 : 503).json({
-    service: 'api',
-    database,
-    manifestSchemaVersion: MANIFEST_SCHEMA_VERSION,
-    stages: STAGES,
-  });
+const app = createApp({ prisma, queue, storage, logger, orgId: env.DEFAULT_ORG_ID });
+
+const server = app.listen(env.API_PORT, () => {
+  logger.info({ port: env.API_PORT }, `API listening on http://localhost:${env.API_PORT}`);
 });
 
-// Submission endpoints (POST /evaluations, GET /evaluations/:id) arrive in Phase 1.
-
-app.listen(env.API_PORT, () => {
-  console.log(`CodeLens API listening on http://localhost:${env.API_PORT}`);
-});
+const shutdown = async () => {
+  logger.info('shutting down');
+  server.close();
+  await queue.close();
+  storage.destroy();
+  await prisma.$disconnect();
+  process.exit(0);
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

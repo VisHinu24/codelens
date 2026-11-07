@@ -3,12 +3,17 @@ import { z } from 'zod';
 /** Server-side config shared by the API and worker. Parse `process.env` with it at startup. */
 export const ServerEnvSchema = z.object({
   DATABASE_URL: z.string().startsWith('postgresql://'),
-  REDIS_URL: z.string().startsWith('redis://'),
+  REDIS_URL: z.string().regex(/^rediss?:\/\//, 'Must start with redis:// or rediss://'),
   S3_ENDPOINT: z.url(),
   S3_REGION: z.string().default('us-east-1'),
   S3_BUCKET: z.string().min(1),
   S3_ACCESS_KEY_ID: z.string().min(1),
   S3_SECRET_ACCESS_KEY: z.string().min(1),
+  /** BullMQ key prefix; tests use their own so they never touch dev jobs. */
+  QUEUE_PREFIX: z.string().min(1).default('codelens'),
+  /** Org every request belongs to until auth lands (Phase 15). */
+  DEFAULT_ORG_ID: z.string().min(1).default('org_default'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 export type ServerEnv = z.infer<typeof ServerEnvSchema>;
 

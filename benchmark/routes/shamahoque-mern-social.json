@@ -1,0 +1,27 @@
+{
+  "checkedBy": "claude (read the route source by hand, independent of the extractor)",
+  "routes": [
+    "POST /auth/signin",
+    "GET /auth/signout",
+    "POST /api/posts/new/:userId",
+    "GET /api/posts/photo/:postId",
+    "GET /api/posts/by/:userId",
+    "GET /api/posts/feed/:userId",
+    "PUT /api/posts/like",
+    "PUT /api/posts/unlike",
+    "PUT /api/posts/comment",
+    "PUT /api/posts/uncomment",
+    "DELETE /api/posts/:postId",
+    "GET /api/users",
+    "POST /api/users",
+    "GET /api/users/photo/:userId",
+    "GET /api/users/defaultphoto",
+    "PUT /api/users/follow",
+    "PUT /api/users/unfollow",
+    "GET /api/users/findpeople/:userId",
+    "GET /api/users/:userId",
+    "PUT /api/users/:userId",
+    "DELETE /api/users/:userId",
+    "GET /*"
+  ]
+}

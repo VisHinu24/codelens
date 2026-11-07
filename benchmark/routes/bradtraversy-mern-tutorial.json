@@ -1,0 +1,14 @@
+{
+  "checkedBy": "claude (read the route source by hand, independent of the extractor)",
+  "routes": [
+    "GET /api/goals",
+    "POST /api/goals",
+    "DELETE /api/goals/:id",
+    "PUT /api/goals/:id",
+    "POST /api/users",
+    "POST /api/users/login",
+    "GET /api/users/me",
+    "GET /*",
+    "GET /"
+  ]
+}

@@ -3,6 +3,12 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['**/*.test.ts'],
-    exclude: ['**/node_modules/**', '**/dist/**', 'benchmark/workdir/**'],
+    exclude: [
+      '**/node_modules/**',
+      '**/dist/**',
+      'benchmark/workdir/**',
+      '**/*.int.test.ts',
+      'tests/sandbox/**',
+    ],
   },
 });

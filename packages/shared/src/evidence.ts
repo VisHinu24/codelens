@@ -25,6 +25,11 @@ function cyrb53(input: string, seed = 0): number {
   return 4294967296 * (2097151 & h2) + (h1 >>> 0);
 }
 
+/** Short deterministic id, e.g. `stableId('r', 'GET', '/api/users')` → `r_1a2b3c4d5e6f70`. */
+export function stableId(prefix: string, ...parts: Array<string | number>): string {
+  return `${prefix}_${cyrb53(parts.join('\u0000')).toString(16).padStart(14, '0')}`;
+}
+
 /**
  * Builds a deterministic evidence ID from the parts that identify the evidence
  * (e.g. file path + line range, or log key + line). Same parts → same ID across re-runs.

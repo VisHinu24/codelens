@@ -1,0 +1,10 @@
+{
+  "checkedBy": "claude (read the route source by hand, independent of the extractor)",
+  "routes": [
+    "GET /api/v1/dalle",
+    "POST /api/v1/dalle",
+    "GET /api/v1/post",
+    "POST /api/v1/post",
+    "GET /"
+  ]
+}

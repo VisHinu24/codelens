@@ -1,0 +1,4 @@
+{
+  "checkedBy": "claude (read the route source by hand, independent of the extractor)",
+  "routes": ["GET /", "GET /products", "POST /signup", "POST /login", "POST /NewProducts"]
+}

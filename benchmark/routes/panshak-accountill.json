@@ -1,0 +1,29 @@
+{
+  "checkedBy": "claude (read the route source by hand, independent of the extractor)",
+  "routes": [
+    "GET /invoices/count",
+    "GET /invoices/:id",
+    "GET /invoices",
+    "POST /invoices",
+    "PATCH /invoices/:id",
+    "DELETE /invoices/:id",
+    "GET /clients",
+    "GET /clients/user",
+    "POST /clients",
+    "PATCH /clients/:id",
+    "DELETE /clients/:id",
+    "POST /users/signin",
+    "POST /users/signup",
+    "POST /users/forgot",
+    "POST /users/reset",
+    "GET /profiles/:id",
+    "GET /profiles",
+    "POST /profiles",
+    "PATCH /profiles/:id",
+    "DELETE /profiles/:id",
+    "POST /send-pdf",
+    "POST /create-pdf",
+    "GET /fetch-pdf",
+    "GET /"
+  ]
+}

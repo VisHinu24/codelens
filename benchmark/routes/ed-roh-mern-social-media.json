@@ -1,0 +1,14 @@
+{
+  "checkedBy": "claude (read the route source by hand, independent of the extractor)",
+  "routes": [
+    "POST /auth/register",
+    "POST /posts",
+    "POST /auth/login",
+    "GET /posts",
+    "GET /posts/:userId/posts",
+    "PATCH /posts/:id/like",
+    "GET /users/:id",
+    "GET /users/:id/friends",
+    "PATCH /users/:id/:friendId"
+  ]
+}

@@ -15,8 +15,8 @@ export const BenchmarkRepoSchema = z.object({
   /** Expected detection result. `unsupported` = out of V1 scope (should be flagged, not crash). */
   layout: z.enum([...LAYOUTS.filter((l) => l !== 'unknown'), 'unsupported']),
   packageManager: z.enum(PACKAGE_MANAGERS),
-  /** Would a human get this running without editing code? */
-  expectedToRun: z.boolean(),
+  /** Would a human get this running without editing code? Leave out until someone has tried. */
+  expectedToRun: z.boolean().optional(),
   knownIssues: z.array(z.string()).default([]),
   notes: z.string().optional(),
   labelledBy: z.string().optional(),

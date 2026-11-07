@@ -1,3 +1,946 @@
 {
-  "repos": []
+  "repos": [
+    {
+      "id": "hashnode-mern-starter",
+      "repoUrl": "https://github.com/Hashnode/mern-starter",
+      "commit": "7a8d9d7e035bf8acf643a3b8d480f2b4ba5ff5d0",
+      "origin": "tutorial",
+      "layout": "single_package",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "adrianhajdin-project-mern-memories",
+      "repoUrl": "https://github.com/adrianhajdin/project_mern_memories",
+      "commit": "9c2c4166ea359ef07417d112cb4b892ef47cb198",
+      "origin": "tutorial",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "bradtraversy-proshop-mern",
+      "repoUrl": "https://github.com/bradtraversy/proshop_mern",
+      "commit": "1d20b5b09e796e2f00779306c390360e9e573276",
+      "origin": "tutorial",
+      "layout": "root_server_nested_client",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "mohamedsamara-mern-ecommerce",
+      "repoUrl": "https://github.com/mohamedsamara/mern-ecommerce",
+      "commit": "7f73dfbd68a27b6945fe7fbf654067004816d09e",
+      "origin": "tutorial",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "bradtraversy-devconnector-2-0",
+      "repoUrl": "https://github.com/bradtraversy/devconnector_2.0",
+      "commit": "0da5372c1f26d5e3f7d419844b4c23e9872909b1",
+      "origin": "tutorial",
+      "layout": "root_server_nested_client",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "panshak-accountill",
+      "repoUrl": "https://github.com/panshak/accountill",
+      "commit": "399f2a35dcdd542fc84ffaf4f35a064e62c6d22a",
+      "origin": "tutorial",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "meabhisingh-mernprojectecommerce",
+      "repoUrl": "https://github.com/meabhisingh/mernProjectEcommerce",
+      "commit": "a7ea9c9ea2b5264d0b9c561119931a49f04833d1",
+      "origin": "tutorial",
+      "layout": "root_server_nested_client",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "adrianhajdin-project-ai-mern-image-generation",
+      "repoUrl": "https://github.com/adrianhajdin/project_ai_mern_image_generation",
+      "commit": "797f9fd2db6da6eb73bb7fdcbb58873016882f60",
+      "origin": "tutorial",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "jeanrauwers-mern-course-bootcamp",
+      "repoUrl": "https://github.com/jeanrauwers/mern-course-bootcamp",
+      "commit": "fbc6327cb0fc947720338266e34cb8f54b12833f",
+      "origin": "tutorial",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Course repo: one project per episode folder"
+    },
+    {
+      "id": "ed-roh-mern-social-media",
+      "repoUrl": "https://github.com/ed-roh/mern-social-media",
+      "commit": "9f0617f625a9b6df2a87d24aae78be8ccc9c27d8",
+      "origin": "tutorial",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "burakorkmez-mern-chat-app",
+      "repoUrl": "https://github.com/burakorkmez/mern-chat-app",
+      "commit": "3123872be1a9775800102594ed96a3aa41ad3d39",
+      "origin": "tutorial",
+      "layout": "root_server_nested_client",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "hasan-py-hayroo",
+      "repoUrl": "https://github.com/hasan-py/Hayroo",
+      "commit": "db2b98f1906df0db39e0793b867986ab61db7140",
+      "origin": "tutorial",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "shamahoque-mern-social",
+      "repoUrl": "https://github.com/shamahoque/mern-social",
+      "commit": "4a81f6c87b98fe54a8c92d33a6302f58876ecde1",
+      "origin": "tutorial",
+      "layout": "single_package",
+      "packageManager": "yarn_classic",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "kunaltyagi9-mern-stack-projects",
+      "repoUrl": "https://github.com/kunaltyagi9/MERN-Stack-Projects",
+      "commit": "adc6aa13bfb8c9d94c2d27f12229db5d862e0bc6",
+      "origin": "tutorial",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Collection of many separate projects"
+    },
+    {
+      "id": "burakorkmez-mern-advanced-auth",
+      "repoUrl": "https://github.com/burakorkmez/mern-advanced-auth",
+      "commit": "fe0f65940913f8a0a067124369b290750c296208",
+      "origin": "tutorial",
+      "layout": "root_server_nested_client",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "cefjoeii-mern-crud",
+      "repoUrl": "https://github.com/cefjoeii/mern-crud",
+      "commit": "568bc776713d9a9c068b4ffe2836e651cb712d46",
+      "origin": "tutorial",
+      "layout": "root_server_nested_client",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "bradtraversy-mern-tutorial",
+      "repoUrl": "https://github.com/bradtraversy/mern-tutorial",
+      "commit": "25809696ae370155977593b49ba2c33b92d7b33b",
+      "origin": "tutorial",
+      "layout": "root_server_nested_client",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "bradtraversy-proshop-v2",
+      "repoUrl": "https://github.com/bradtraversy/proshop-v2",
+      "commit": "e23e3a897e5387f39da6c59fd72cdd12e46d0815",
+      "origin": "tutorial",
+      "layout": "root_server_nested_client",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Root has both package-lock.json and a stray pnpm-lock.yaml; README uses npm"
+    },
+    {
+      "id": "beaucarnes-mern-exercise-tracker-mongodb",
+      "repoUrl": "https://github.com/beaucarnes/mern-exercise-tracker-mongodb",
+      "commit": "49b3add872eba88db5744b3d142a92a3d7b7813c",
+      "origin": "tutorial",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "React app at root, Express in backend/; root has both yarn.lock and package-lock.json"
+    },
+    {
+      "id": "sandermoen-instaclone",
+      "repoUrl": "https://github.com/Sandermoen/instaclone",
+      "commit": "f732a788093684b9cd6714104cfde10b01b071a1",
+      "origin": "tutorial",
+      "layout": "root_server_nested_client",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "jigar-sable-instagram-mern",
+      "repoUrl": "https://github.com/jigar-sable/instagram-mern",
+      "commit": "50e76f3c961553fd8ed5b09145c6063a75d8580b",
+      "origin": "tutorial",
+      "layout": "root_server_nested_client",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "salahlalami-mern-admin",
+      "repoUrl": "https://github.com/salahlalami/mern-admin",
+      "commit": "feb1c487d4f54ce29ccfdc9ddd154cde5b26140e",
+      "origin": "tutorial",
+      "layout": "root_server_nested_client",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "basir-amazona",
+      "repoUrl": "https://github.com/basir/amazona",
+      "commit": "4cbcb37631b276d74388289142bcddad2a5e312a",
+      "origin": "tutorial",
+      "layout": "root_server_nested_client",
+      "packageManager": "yarn_classic",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "yogndrr-mern-school-management-system",
+      "repoUrl": "https://github.com/Yogndrr/MERN-School-Management-System",
+      "commit": "0e95609edb22e45fe252e29697e0ef6d30ae13ad",
+      "origin": "tutorial",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "aelassas-bookcars",
+      "repoUrl": "https://github.com/aelassas/bookcars",
+      "commit": "97081f96b557c468ccb8875c33fa6b4a6c24c056",
+      "origin": "other",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Includes a React Native/Expo mobile app and several React apps"
+    },
+    {
+      "id": "brajesh31-food-ordering-app-mern-stack-frontend",
+      "repoUrl": "https://github.com/Brajesh31/food-ordering-app-mern-stack-frontend",
+      "commit": "a6cb7442f0654e6cf39927ef2190bd9c0a067ca5",
+      "origin": "student",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Frontend only"
+    },
+    {
+      "id": "khushal098-web-development",
+      "repoUrl": "https://github.com/khushal098/Web-Development",
+      "commit": "a10bef4065c397281b827efa8e9de53f8a5434e4",
+      "origin": "student",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "No React or Express"
+    },
+    {
+      "id": "kambleanurag9321-petverse-online-pet-care-and-services-platf",
+      "repoUrl": "https://github.com/kambleanurag9321/Petverse-Online-Pet-Care-and-Services-Platform",
+      "commit": "f95fde4444ad05a4d73675d4249ed7e6910b48d9",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "brajesh31-mern-stack",
+      "repoUrl": "https://github.com/Brajesh31/mern-stack",
+      "commit": "3e0c48a319b5524a0b92a00e7790b35dcbe65613",
+      "origin": "student",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Static HTML/CSS"
+    },
+    {
+      "id": "abhishekyadav620-neurolearn",
+      "repoUrl": "https://github.com/Abhishekyadav620/NeuroLearn",
+      "commit": "4e85ec8f6f1e5461a0a22cc492d5b6989806eb9a",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "maazzafar1234-interviewiq",
+      "repoUrl": "https://github.com/maazzafar1234/InterviewIQ",
+      "commit": "1ae747d8c8e0ca544e082232af01d87f9d241fa6",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "adityakumarsinghcoder-wildtrail-fsd-project",
+      "repoUrl": "https://github.com/Adityakumarsinghcoder/wildtrail-fsd-project",
+      "commit": "0c1178d738759111af401fdc34601d03385b36ea",
+      "origin": "student",
+      "layout": "workspaces",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "tryingtobe-akmal-sehatnoor",
+      "repoUrl": "https://github.com/Tryingtobe-akmal/SehatNoor",
+      "commit": "79fdb94959330a36099a687a1793ef46a44fd258",
+      "origin": "student",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Frontend only"
+    },
+    {
+      "id": "jacobian01-subhadeep-portfolio",
+      "repoUrl": "https://github.com/JACOBIAN01/subhadeep-portfolio",
+      "commit": "f64f90da22ccaf905f271e1964fe82a98ec9420c",
+      "origin": "student",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Frontend only"
+    },
+    {
+      "id": "amitkumersarkar-recapmern-2026",
+      "repoUrl": "https://github.com/Amitkumersarkar/RecapMERN-2026",
+      "commit": "68e00afe42b07c762ae5434295fc8e2ab0ebda56",
+      "origin": "student",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "No package.json"
+    },
+    {
+      "id": "herambpadhye-qantrelio",
+      "repoUrl": "https://github.com/herambpadhye/Qantrelio",
+      "commit": "0c848885e23110d4f1564b8a90f7079eee419571",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Two React apps (frontend, dashboard)"
+    },
+    {
+      "id": "amaan2t3-portfolio-aman",
+      "repoUrl": "https://github.com/amaan2t3/portfolio-aman",
+      "commit": "a19eeebe0e77b069a767fa6c7d6435ce356b1463",
+      "origin": "student",
+      "layout": "single_package",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "karthikeyan28108-campushub",
+      "repoUrl": "https://github.com/karthikeyan28108/CampusHub",
+      "commit": "663bd9e299c3d18c32ddb1cd5dcf402e1ec1093d",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "grmbyrn-grindhouse",
+      "repoUrl": "https://github.com/grmbyrn/grindhouse",
+      "commit": "163030ee6fa189d6c2d4a76b546f5c6f76698656",
+      "origin": "student",
+      "layout": "root_server_nested_client",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "mohammedbishir-helixo-countdown-timer",
+      "repoUrl": "https://github.com/mohammedbishir/helixo-countdown-timer",
+      "commit": "163a0657e38b4cb315391c0d9c42fdf8ef7db79f",
+      "origin": "student",
+      "layout": "workspaces",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Shopify app template"
+    },
+    {
+      "id": "shakithyanshaw-fullstack-employee-management-system",
+      "repoUrl": "https://github.com/Shakithyanshaw/FULLSTACK-Employee-Management-System",
+      "commit": "7ef107af7ec6c7660b38abd7986faf002771ea95",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "harishmithaa-hospital-asset-management-portal",
+      "repoUrl": "https://github.com/harishmithaa/hospital_asset_management_portal",
+      "commit": "9413da79cf8a5583ed6a2a1284978bbc0bb12c75",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "prashant03-ops-nexcart-practice",
+      "repoUrl": "https://github.com/Prashant03-ops/NexCart-Practice",
+      "commit": "0e4ad1bdac132e61668bbbc79bf8f48409ca2ed9",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "farazz23-mernstack-buyfresh-e-commerce-website",
+      "repoUrl": "https://github.com/farazz23/MERNStack--BuyFresh-E_commerce_Website",
+      "commit": "49cc5e5a9abe40e524b94dd5c91f0a2395d591d8",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "ishanshdubey-builds-ai-habit-tracker",
+      "repoUrl": "https://github.com/ishanshdubey-builds/AI-HABIT-TRACKER",
+      "commit": "9471f1f73e7caf6c3d11b246d7d65fe03eb6f2ad",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "luckyishim-task-manager",
+      "repoUrl": "https://github.com/Luckyishim/Task-Manager",
+      "commit": "b0bbc67b2659e238ab945304e9cc5acf461548f7",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "kavyashukla24-fintracksystem",
+      "repoUrl": "https://github.com/Kavyashukla24/FinTrackSystem",
+      "commit": "0df839daa13bb081793a9544d41da9b2182903ec",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "sathiskumarnidharshan-sathiskumar-nidharshan-portfolio",
+      "repoUrl": "https://github.com/SathiskumarNidharshan/Sathiskumar_Nidharshan_Portfolio",
+      "commit": "a049d725fd1bbdceab05521fbbc926068d24ee5d",
+      "origin": "student",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Frontend only"
+    },
+    {
+      "id": "sourav9051-sabat-personalized-health-wellness",
+      "repoUrl": "https://github.com/Sourav9051-Sabat/Personalized-Health-Wellness",
+      "commit": "dbff4f54b4bedfa307e6735d787ba8580a027864",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "mr-ahad-khan-mr-ahad-khan",
+      "repoUrl": "https://github.com/Mr-Ahad-Khan/Mr-Ahad-Khan",
+      "commit": "5beadd0d6728fe50d0fa6be020282e7053a56d84",
+      "origin": "student",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Profile README"
+    },
+    {
+      "id": "jaya247-task-tracker",
+      "repoUrl": "https://github.com/Jaya247/task-tracker",
+      "commit": "e527a2d194e148f4f89273ce51988773d23c0c14",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "ayushi2006-essen",
+      "repoUrl": "https://github.com/Ayushi2006/Essen",
+      "commit": "d845ed154c594390242341dc88615dc0b67d8f77",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "ankit099-01-govdesk",
+      "repoUrl": "https://github.com/Ankit099-01/GovDesk",
+      "commit": "3d0bbb4cf22bdd1d086a8ed53b304319482da5bb",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "answebdev-contact-keeper",
+      "repoUrl": "https://github.com/answebdev/contact-keeper",
+      "commit": "7952b7a3b6d399e85df093b9f72524709c59cb93",
+      "origin": "student",
+      "layout": "root_server_nested_client",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "krishnaacharyaa-wanderlust",
+      "repoUrl": "https://github.com/krishnaacharyaa/wanderlust",
+      "commit": "2d83720e4318a7f999d3f9d751013b105f0c805a",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "iam-veeramalla-mern-docker-compose",
+      "repoUrl": "https://github.com/iam-veeramalla/MERN-docker-compose",
+      "commit": "a1dde1f3d6588735cfb4bd87d39e1ec217441c22",
+      "origin": "tutorial",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "dedanopiyo-express-js-server-side-framework-dedanopiyo",
+      "repoUrl": "https://github.com/DedanOpiyo/express-js-server-side-framework-DedanOpiyo",
+      "commit": "5ae635941988d2ba1a6def3c43cf4a969d575e45",
+      "origin": "student",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Express API only"
+    },
+    {
+      "id": "ghongo-deployment-and-devops-essentials-ghongo",
+      "repoUrl": "https://github.com/GHONGO/deployment-and-devops-essentials-GHONGO",
+      "commit": "1ac926064fe1935e978802b4a80568c84e826a7c",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "thekunaal-mern-blogging-website",
+      "repoUrl": "https://github.com/thekunaal/mern-blogging-website",
+      "commit": "2d74b0ff46d8b520a0be7ae77eb3636bef774bc4",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "aryandas2911-dailyforge",
+      "repoUrl": "https://github.com/aryandas2911/DailyForge",
+      "commit": "e781a0cf5865951479758c8acc1a55d7aaca7605",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "boitumelo06-mern-final-project-boitumelomonyebodi",
+      "repoUrl": "https://github.com/Boitumelo06/mern-final-project-BoitumeloMonyebodi",
+      "commit": "c749851028558cbe5415098cb29fe4be710a5272",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "khushi2706-blog-app-using-mern-stack",
+      "repoUrl": "https://github.com/khushi2706/Blog-App-using-MERN-stack",
+      "commit": "7d570b4218909fdaa703f73f9ae4bd662ceba23c",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "yarn_classic",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "techinfo-youtube-ecommerce-app-2023",
+      "repoUrl": "https://github.com/techinfo-youtube/ecommerce-app-2023",
+      "commit": "2607faa17f0da8021194304dcedfbcfaee33bc82",
+      "origin": "tutorial",
+      "layout": "root_server_nested_client",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "hemakshis-basic-mern-stack-app",
+      "repoUrl": "https://github.com/hemakshis/Basic-MERN-Stack-App",
+      "commit": "11f61515e3de859eaefa1ed5a686146b8a1fc24f",
+      "origin": "tutorial",
+      "layout": "root_server_nested_client",
+      "packageManager": "yarn_classic",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "isamitprajapati-full-stack-e-commerce-mern-app",
+      "repoUrl": "https://github.com/IsAmitprajapati/Full-Stack-E-Commerce-MERN-APP",
+      "commit": "b47dea34e08814a28e18ea0bcac52dd810c80324",
+      "origin": "tutorial",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "lebrancconvas-mern-turbo-template",
+      "repoUrl": "https://github.com/lebrancconvas/MERN-Turbo-Template",
+      "commit": "dd4b7ec44e5235149e69cedc646fe402108fb19c",
+      "origin": "other",
+      "layout": "workspaces",
+      "packageManager": "pnpm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "mudiman-todo-mern-dt",
+      "repoUrl": "https://github.com/mudiman/todo-mern-dt",
+      "commit": "d3c9e324f314c1af811dcd62d9ce2abbf32026ca",
+      "origin": "other",
+      "layout": "workspaces",
+      "packageManager": "yarn_classic",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "abdulsamad-shopper-ave",
+      "repoUrl": "https://github.com/abdulsamad/shopper-ave",
+      "commit": "d39b599a135f303d1643a9f7d3c965e4c903c36f",
+      "origin": "other",
+      "layout": "unsupported",
+      "packageManager": "yarn_berry",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Next.js client"
+    },
+    {
+      "id": "harisx404-medicalink-hms",
+      "repoUrl": "https://github.com/harisx404/MedicaLink-HMS",
+      "commit": "9aef0eee158699747f05e90d2a2d7246c2a7ab29",
+      "origin": "other",
+      "layout": "unsupported",
+      "packageManager": "pnpm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Includes an Expo mobile app"
+    },
+    {
+      "id": "sidd-77-microservices-chat",
+      "repoUrl": "https://github.com/Sidd-77/microservices-chat",
+      "commit": "d773785266821728a7994707496306a328c83bf9",
+      "origin": "other",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Several Express microservices"
+    },
+    {
+      "id": "yasasbanukaofficial-allie-image-gen",
+      "repoUrl": "https://github.com/yasasbanukaofficial/allie-image-gen",
+      "commit": "d7f9f05c0e701db2b1ccdfd6e577ff6bf3ae6e66",
+      "origin": "student",
+      "layout": "workspaces",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "theja-nadimpalli-second-brain-2",
+      "repoUrl": "https://github.com/Theja-Nadimpalli/Second-Brain-2",
+      "commit": "63310c2c1d91eea5ba0e375b75b93fc2e32e5302",
+      "origin": "other",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Next.js + Prisma"
+    },
+    {
+      "id": "aargon007-mern-boilerplate",
+      "repoUrl": "https://github.com/aargon007/mern-boilerplate",
+      "commit": "c891a3b3b7d34bbdee518e543b835095f33f8bbc",
+      "origin": "other",
+      "layout": "workspaces",
+      "packageManager": "pnpm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "satishganiyada-turborepo-mernstack",
+      "repoUrl": "https://github.com/Satishganiyada/turborepo-mernstack",
+      "commit": "69216fcfc420218d2717a5b64549a6c5b0b4e489",
+      "origin": "other",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Skeleton: client has no React"
+    },
+    {
+      "id": "pavelbeard-mern-news-turborepo",
+      "repoUrl": "https://github.com/pavelbeard/mern-news-turborepo",
+      "commit": "ab13c2e636a2aad1c9693aebc22f1475236e956e",
+      "origin": "other",
+      "layout": "workspaces",
+      "packageManager": "pnpm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "29ankur-mernstack-week-11",
+      "repoUrl": "https://github.com/29aNKUR/Mernstack_week_11",
+      "commit": "6585b282fc0643f74dc08d1fa674920bb705daad",
+      "origin": "student",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Next.js"
+    },
+    {
+      "id": "nauman331-mern-cloud-system",
+      "repoUrl": "https://github.com/nauman331/mern-cloud-system",
+      "commit": "51e65b495327b90b567aef876d18864e48528132",
+      "origin": "other",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Several Express services, no frontend"
+    },
+    {
+      "id": "aryanx23-reach",
+      "repoUrl": "https://github.com/aryanX23/Reach",
+      "commit": "06565e8fcba6842218bc95be5a580dc781205e3e",
+      "origin": "other",
+      "layout": "workspaces",
+      "packageManager": "yarn_classic",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "wasifraza909-mern-scalable-chat-app",
+      "repoUrl": "https://github.com/WasifRaza909/mern-scalable-chat-app",
+      "commit": "4b557c124378643204e409a59fae5ce4107e1855",
+      "origin": "other",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Next.js"
+    },
+    {
+      "id": "broskell-portfolio",
+      "repoUrl": "https://github.com/broskell/Portfolio",
+      "commit": "763bbf79bd0e63a4ee06d838b3dfd09b3e3880b0",
+      "origin": "other",
+      "layout": "workspaces",
+      "packageManager": "pnpm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "An old Next.js copy sits in a hidden .archive folder"
+    },
+    {
+      "id": "sushrutg-1-wavetalk",
+      "repoUrl": "https://github.com/Sushrutg-1/WaveTalk",
+      "commit": "5e3a92a26f94bdf34892b4ebdbfc94b71799dc61",
+      "origin": "student",
+      "layout": "workspaces",
+      "packageManager": "pnpm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "hakeemshah-tech-engineering-operations-erp",
+      "repoUrl": "https://github.com/hakeemshah-tech/engineering-operations-erp",
+      "commit": "d54621dbac0c4ced34437e9ce97674f212cdee14",
+      "origin": "other",
+      "layout": "workspaces",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "enghondaa-portfolio-hub",
+      "repoUrl": "https://github.com/enghondaa/portfolio-hub",
+      "commit": "d1f9e2d5cc39ddc2d1387dcd374315054a2682f0",
+      "origin": "other",
+      "layout": "unsupported",
+      "packageManager": "pnpm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Next.js apps"
+    },
+    {
+      "id": "akalanka47000-tasklist",
+      "repoUrl": "https://github.com/Akalanka47000/tasklist",
+      "commit": "dcd3110a33f654119117b4243bacb16d4bdae80f",
+      "origin": "other",
+      "layout": "workspaces",
+      "packageManager": "pnpm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "sahilghanmode-codeclash",
+      "repoUrl": "https://github.com/sahilghanmode/codeclash",
+      "commit": "9529660bc1658049655e0357e7dea3dd24beab8e",
+      "origin": "student",
+      "layout": "workspaces",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Also has a Spring Boot folder"
+    },
+    {
+      "id": "techbeansaus-smartinsure-crm",
+      "repoUrl": "https://github.com/techbeansaus/smartinsure-crm",
+      "commit": "d0ba76477026f7213aa1f083086ff01c5dea9d93",
+      "origin": "other",
+      "layout": "unsupported",
+      "packageManager": "pnpm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Next.js apps alongside a Vite app"
+    },
+    {
+      "id": "1273474-nexus",
+      "repoUrl": "https://github.com/1273474/Nexus",
+      "commit": "c87f67202edf23abe4764a29898bf6b9c2c1b849",
+      "origin": "other",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "README only"
+    },
+    {
+      "id": "tejasxkoder-tejasxkkoder",
+      "repoUrl": "https://github.com/Tejasxkoder/Tejasxkkoder",
+      "commit": "cf793dee17c5ef40f59f9b88877628f10badd249",
+      "origin": "other",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "README only"
+    },
+    {
+      "id": "harshsoni-harsh-todo-app",
+      "repoUrl": "https://github.com/harshsoni-harsh/todo-app",
+      "commit": "af237066e70f3bc416f5ddc0f83a4a7a98962191",
+      "origin": "student",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Next.js frontend"
+    },
+    {
+      "id": "arjun-143-kamath-telemetrix",
+      "repoUrl": "https://github.com/Arjun-143-kamath/Telemetrix",
+      "commit": "f9ede6aaa38370847847b7f2b039e5926422a65c",
+      "origin": "other",
+      "layout": "unsupported",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)",
+      "notes": "Next.js client"
+    },
+    {
+      "id": "andersona7-zira-chat",
+      "repoUrl": "https://github.com/andersona7/Zira-Chat",
+      "commit": "328b8284c70da6921025c788f7bd73659a918448",
+      "origin": "other",
+      "layout": "workspaces",
+      "packageManager": "pnpm",
+      "knownIssues": [],
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    }
+  ]
 }

@@ -1,0 +1,28 @@
+{
+  "checkedBy": "claude (read the route source by hand, independent of the extractor)",
+  "routes": [
+    "POST /api/posts",
+    "GET /api/posts",
+    "GET /api/posts/featured",
+    "GET /api/posts/related-posts-by-category",
+    "GET /api/posts/categories/:category",
+    "GET /api/posts/latest",
+    "GET /api/posts/:id",
+    "PATCH /api/posts/:id",
+    "DELETE /api/posts/:id",
+    "POST /api/auth/email-password/signup",
+    "POST /api/auth/email-password/signin",
+    "GET /api/auth/google",
+    "GET /api/auth/google/callback",
+    "GET /api/auth/check",
+    "POST /api/auth/signout",
+    "GET /api/auth/check/:_id",
+    "GET /api/user",
+    "PATCH /api/user/:userId",
+    "DELETE /api/user/:userId",
+    "GET /",
+    "ALL /*",
+    "PATCH /api/posts/admin/:id",
+    "DELETE /api/posts/admin/:id"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@codelens/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Node-only helpers shared by the API and worker: logging, object storage, queue.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.800.0",
+    "@aws-sdk/lib-storage": "^3.800.0",
+    "@codelens/shared": "*",
+    "bullmq": "^5.50.0",
+    "pino": "^9.6.0",
+    "pino-pretty": "^13.0.0"
+  }
+}

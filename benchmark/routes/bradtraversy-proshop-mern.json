@@ -1,0 +1,30 @@
+{
+  "checkedBy": "claude (read the route source by hand, independent of the extractor)",
+  "routes": [
+    "POST /api/orders",
+    "GET /api/orders",
+    "GET /api/orders/myorders",
+    "GET /api/orders/:id",
+    "PUT /api/orders/:id/pay",
+    "PUT /api/orders/:id/deliver",
+    "GET /api/products",
+    "POST /api/products",
+    "POST /api/products/:id/reviews",
+    "GET /api/products/top",
+    "GET /api/products/:id",
+    "DELETE /api/products/:id",
+    "PUT /api/products/:id",
+    "POST /api/upload",
+    "POST /api/users",
+    "GET /api/users",
+    "POST /api/users/login",
+    "GET /api/users/profile",
+    "PUT /api/users/profile",
+    "DELETE /api/users/:id",
+    "GET /api/users/:id",
+    "PUT /api/users/:id",
+    "GET /api/config/paypal",
+    "GET /*",
+    "GET /"
+  ]
+}

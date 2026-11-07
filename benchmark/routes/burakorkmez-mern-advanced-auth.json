@@ -1,0 +1,13 @@
+{
+  "checkedBy": "claude (read the route source by hand, independent of the extractor)",
+  "routes": [
+    "GET /api/auth/check-auth",
+    "POST /api/auth/signup",
+    "POST /api/auth/login",
+    "POST /api/auth/logout",
+    "POST /api/auth/verify-email",
+    "POST /api/auth/forgot-password",
+    "POST /api/auth/reset-password/:token",
+    "GET /*"
+  ]
+}

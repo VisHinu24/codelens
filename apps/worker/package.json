@@ -3,6 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./pipeline": "./src/pipeline.ts",
+    "./stages": "./src/stages.ts",
+    "./ingest": "./src/ingest.ts",
+    "./static-analysis": "./src/static-analysis.ts"
+  },
   "scripts": {
     "dev": "node --watch --env-file-if-exists=../../.env --import tsx src/index.ts",
     "start": "node --env-file-if-exists=../../.env --import tsx src/index.ts",
@@ -11,6 +17,8 @@
   "dependencies": {
     "@codelens/analyzers": "*",
     "@codelens/db": "*",
+    "@codelens/sandbox": "*",
+    "@codelens/server": "*",
     "@codelens/shared": "*",
     "bullmq": "^5.50.0",
     "zod": "^4.0.0"

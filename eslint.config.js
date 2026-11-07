@@ -14,5 +14,16 @@ export default tseslint.config(
       '@typescript-eslint/consistent-type-imports': 'error',
     },
   },
+  {
+    // Plain CommonJS that runs inside the sandbox (watcher) or is deliberately hostile (fixtures).
+    files: ['infra/sandbox/**/*.cjs', 'tests/sandbox/fixtures/**/*.js'],
+    languageOptions: { sourceType: 'commonjs', globals: globals.node },
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
+      '@typescript-eslint/no-unused-vars': ['error', { caughtErrors: 'none' }],
+      'no-empty': ['error', { allowEmptyCatch: true }],
+      'no-redeclare': 'off',
+    },
+  },
   prettier,
 );
