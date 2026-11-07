@@ -49,7 +49,15 @@ export type SandboxOptions = {
   config: SandboxConfig;
   limits?: Partial<SandboxLimits>;
   log?: (msg: string, data?: Record<string, unknown>) => void;
+  /**
+   * Use a named /work volume (created if missing). With `keep`, it survives teardown so a
+   * later stage can reuse the installed node_modules; remove it with `removeVolume` or the reaper.
+   */
+  volume?: { name: string; keep?: boolean };
 };
+
+/** How long a kept volume may outlive its sandbox before the reaper removes it. */
+const KEPT_VOLUME_TTL_MS = 6 * 60 * 60 * 1000;
 
 const WATCH_LOG = '/tmp/.codelens-watch.log';
 const SKIP_COPY = /(^|\/)(node_modules|\.git)(\/|$)/;
@@ -78,7 +86,12 @@ export class Sandbox {
       .slice(-8)
       .toLowerCase()
       .replace(/[^a-z0-9]/g, '')}${randomBytes(3).toString('hex')}`;
-    this.names = { app: `${id}-app`, mongo: `${id}-mongo`, network: id, volume: `${id}-work` };
+    this.names = {
+      app: `${id}-app`,
+      mongo: `${id}-mongo`,
+      network: id,
+      volume: opts.volume?.name ?? `${id}-work`,
+    };
     const expires = Date.now() + this.limits.deadlineMs + 10 * 60 * 1000;
     this.labels = [
       '--label=codelens.sandbox=1',
@@ -148,7 +161,13 @@ export class Sandbox {
     const { config, nodeVersion, mongoVersion } = this.opts;
     const l = this.limits;
     await this.createNetwork();
-    await this.docker.ok(['volume', 'create', ...this.labels, this.names.volume]);
+    const volumeLabels = this.opts.volume?.keep
+      ? [
+          ...this.labels.filter((l) => !l.startsWith('--label=codelens.expires=')),
+          `--label=codelens.expires=${Date.now() + KEPT_VOLUME_TTL_MS}`,
+        ]
+      : this.labels;
+    await this.docker.ok(['volume', 'create', ...volumeLabels, this.names.volume]);
 
     if (mongoVersion) {
       await this.docker.ok([
@@ -322,10 +341,14 @@ export class Sandbox {
     const registry = `http://${PROXY.alias}:${PROXY.port}/`;
     return {
       npm_config_registry: registry,
+      // package-lock.json may name other registry hosts (e.g. registry.yarnpkg.com); use the proxy.
+      npm_config_replace_registry_host: 'always',
       YARN_REGISTRY: registry,
       YARN_NPM_REGISTRY_SERVER: registry,
       YARN_ENABLE_TELEMETRY: '0',
-      COREPACK_NPM_REGISTRY: registry,
+      // Corepack appends "/<name>" itself; a trailing slash makes "//pnpm", which the proxy 404s.
+      COREPACK_NPM_REGISTRY: registry.replace(/\/$/, ''),
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
       CODELENS_ALLOWED_HOSTS: PROXY.alias,
     };
   }
@@ -401,10 +424,11 @@ export class Sandbox {
       await this.docker.run(['network', 'disconnect', '-f', this.names.network, PROXY.container]);
     // Containers are removed asynchronously; retry until the network and volume can go.
     const leftovers: string[] = [];
-    for (const [kind, name] of [
+    const toRemove: Array<readonly ['network' | 'volume', string]> = [
       ['network', this.names.network],
-      ['volume', this.names.volume],
-    ] as const) {
+    ];
+    if (!this.opts.volume?.keep) toRemove.push(['volume', this.names.volume]);
+    for (const [kind, name] of toRemove) {
       let ok = false;
       for (let i = 0; i < 10 && !ok; i++) {
         const res = await this.docker.run(
@@ -418,6 +442,28 @@ export class Sandbox {
     this.log('sandbox destroyed', { leftovers });
     return leftovers;
   }
+}
+
+/** Removes a kept /work volume (e.g. when its evaluation finishes). */
+export async function removeVolume(config: SandboxConfig, name: string) {
+  const res = await config.docker.run(['volume', 'rm', '-f', name], { timeoutMs: 60_000 });
+  return res.code === 0 || /no such/i.test(res.stderr);
+}
+
+/** Caps how many sandboxes run at once in this process (a laptop fits one or two). */
+export function sandboxLimiter(max: number) {
+  let active = 0;
+  const waiting: Array<() => void> = [];
+  return async function run<T>(fn: () => Promise<T>): Promise<T> {
+    if (active >= max) await new Promise<void>((r) => waiting.push(r));
+    active++;
+    try {
+      return await fn();
+    } finally {
+      active--;
+      waiting.shift()?.();
+    }
+  };
 }
 
 export { DockerError };

@@ -100,7 +100,7 @@ export async function analyzeProject(
       timings[name] = Date.now() - t0;
     }
   };
-  const fb = new FindingsBuilder();
+  const fb = new FindingsBuilder({ module: 'M2', stage: 'static_analysis' });
 
   // 1. Parse
   const modules = new Map<string, ModuleInfo>();
