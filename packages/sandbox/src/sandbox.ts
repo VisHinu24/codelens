@@ -252,6 +252,20 @@ export class Sandbox {
     return res.code === 0 && res.stdout.trim() === 'true';
   }
 
+  /**
+   * Whether the whole sandbox stopped (gVisor stops it at a resource limit). A command killed
+   * by a signal (exit ≥ 128) can return a moment before the container is gone, so look again
+   * for a couple of seconds in that case.
+   */
+  private async stoppedSoon(exitCode: number | null) {
+    const checks = exitCode !== null && exitCode >= 128 ? 5 : 1;
+    for (let i = 0; i < checks; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 500));
+      if (!(await this.isAlive())) return true;
+    }
+    return false;
+  }
+
   /** Streams a project folder into /work/src (node_modules and .git are skipped). */
   async copyIn(projectDir: string) {
     await this.copyDir(projectDir, '/work/src');
@@ -343,7 +357,7 @@ export class Sandbox {
       { timeoutMs: opts.timeoutMs, input: opts.input },
     );
     if (res.timedOut) await this.kill('timeout');
-    else if (res.code !== 0 && this.state === 'running' && !(await this.isAlive())) {
+    else if (res.code !== 0 && this.state === 'running' && (await this.stoppedSoon(res.code))) {
       this.state = 'killed';
       this.killedReason = 'limit';
       this.log('sandbox stopped by itself (resource limit)', { exitCode: res.code });
