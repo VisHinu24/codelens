@@ -35,14 +35,20 @@ async function list(docker: DockerCli, kind: Found['kind'], olderThan: number): 
     .map(([name, , evaluation]) => ({ kind, name: name!, evaluation: evaluation ?? '' }));
 }
 
-/** Removes expired sandbox resources. `evaluationId` limits it to one evaluation (ignores expiry). */
+/**
+ * Removes expired sandbox resources. `evaluationId` limits it to one evaluation (ignores expiry);
+ * `keepVolumes` leaves its /work volumes (e.g. the install a later stage still needs).
+ */
 export async function reapSandboxes(
   docker: DockerCli,
-  opts: { now?: number; evaluationId?: string } = {},
+  opts: { now?: number; evaluationId?: string; keepVolumes?: boolean } = {},
 ) {
   const cutoff = opts.evaluationId ? Number.MAX_SAFE_INTEGER : (opts.now ?? Date.now());
   const removed: Found[] = [];
-  for (const kind of ['container', 'network', 'volume'] as const) {
+  const kinds = opts.keepVolumes
+    ? (['container', 'network'] as const)
+    : (['container', 'network', 'volume'] as const);
+  for (const kind of kinds) {
     for (const f of await list(docker, kind, cutoff)) {
       if (opts.evaluationId && f.evaluation !== opts.evaluationId) continue;
       const args =

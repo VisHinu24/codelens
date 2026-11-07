@@ -11,7 +11,7 @@
  * Nothing on the host is ever mounted into a sandbox.
  */
 import { randomBytes } from 'node:crypto';
-import type { Readable } from 'node:stream';
+import { Readable } from 'node:stream';
 import { create as createTar } from 'tar';
 import {
   DEFAULT_LIMITS,
@@ -60,6 +60,8 @@ export type SandboxOptions = {
 const KEPT_VOLUME_TTL_MS = 6 * 60 * 60 * 1000;
 
 const WATCH_LOG = '/tmp/.codelens-watch.log';
+/** Single-quotes a path for `sh -c`; no positional parameters, so any Docker CLI wrapper works. */
+const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const SKIP_COPY = /(^|\/)(node_modules|\.git)(\/|$)/;
 
 /** Flags that apply to every sandbox container. */
@@ -250,11 +252,30 @@ export class Sandbox {
     return res.code === 0 && res.stdout.trim() === 'true';
   }
 
+  /**
+   * Whether the whole sandbox stopped (gVisor stops it at a resource limit). A command killed
+   * by a signal (exit ≥ 128) can return a moment before the container is gone, so look again
+   * for a couple of seconds in that case.
+   */
+  private async stoppedSoon(exitCode: number | null) {
+    const checks = exitCode !== null && exitCode >= 128 ? 5 : 1;
+    for (let i = 0; i < checks; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 500));
+      if (!(await this.isAlive())) return true;
+    }
+    return false;
+  }
+
   /** Streams a project folder into /work/src (node_modules and .git are skipped). */
   async copyIn(projectDir: string) {
+    await this.copyDir(projectDir, '/work/src');
+  }
+
+  /** Streams a local folder into `dest` inside the sandbox (node_modules and .git are skipped). */
+  async copyDir(localDir: string, dest: string) {
     const stream = createTar(
       {
-        cwd: projectDir,
+        cwd: localDir,
         portable: true,
         follow: false,
         filter: (p) => !SKIP_COPY.test(p.replace(/\\/g, '/')),
@@ -262,14 +283,39 @@ export class Sandbox {
       ['.'],
     ) as unknown as Readable;
     const res = await this.execRaw(
-      ['tar', '-x', '-f', '-', '-C', '/work/src', '--no-same-owner', '--no-same-permissions'],
-      {
-        input: stream,
-        timeoutMs: 5 * 60_000,
-      },
+      [
+        'sh',
+        '-c',
+        `mkdir -p ${sq(dest)} && tar -x -f - -C ${sq(dest)} --no-same-owner --no-same-permissions`,
+      ],
+      { input: stream, timeoutMs: 5 * 60_000 },
     );
     if (res.exitCode !== 0)
-      throw new Error(`Copying the project into the sandbox failed: ${res.stderr.trim()}`);
+      throw new Error(`Copying files into the sandbox failed: ${res.stderr.trim()}`);
+  }
+
+  /**
+   * Writes a file readable only by the sandbox user. The content goes through stdin, never the
+   * command line, so secrets in it don't show up in process lists or Docker errors.
+   */
+  async writeFile(path: string, content: string) {
+    const res = await this.execRaw(['sh', '-c', `umask 077 && cat > ${sq(path)}`], {
+      input: Readable.from([Buffer.from(content)]),
+      timeoutMs: 60_000,
+    });
+    if (res.exitCode !== 0)
+      throw new Error(`Writing ${path} in the sandbox failed: ${res.stderr.trim()}`);
+  }
+
+  /** Reads a text file from the sandbox (at most the last `maxBytes`); empty when missing. */
+  async readFile(path: string, maxBytes = 1_000_000) {
+    const res = await this.execRaw(
+      ['sh', '-c', `tail -c ${Math.floor(maxBytes)} ${sq(path)} 2>/dev/null || true`],
+      {
+        timeoutMs: 60_000,
+      },
+    );
+    return res.stdout;
   }
 
   /** Runs a shell command as the sandbox user. A timeout kills the whole sandbox. */
@@ -311,7 +357,7 @@ export class Sandbox {
       { timeoutMs: opts.timeoutMs, input: opts.input },
     );
     if (res.timedOut) await this.kill('timeout');
-    else if (res.code !== 0 && this.state === 'running' && !(await this.isAlive())) {
+    else if (res.code !== 0 && this.state === 'running' && (await this.stoppedSoon(res.code))) {
       this.state = 'killed';
       this.killedReason = 'limit';
       this.log('sandbox stopped by itself (resource limit)', { exitCode: res.code });
@@ -448,6 +494,12 @@ export class Sandbox {
 export async function removeVolume(config: SandboxConfig, name: string) {
   const res = await config.docker.run(['volume', 'rm', '-f', name], { timeoutMs: 60_000 });
   return res.code === 0 || /no such/i.test(res.stderr);
+}
+
+/** True when a /work volume (e.g. one kept by the setup stage) still exists. */
+export async function volumeExists(config: SandboxConfig, name: string) {
+  const res = await config.docker.run(['volume', 'inspect', name], { timeoutMs: 30_000 });
+  return res.code === 0;
 }
 
 /** Caps how many sandboxes run at once in this process (a laptop fits one or two). */

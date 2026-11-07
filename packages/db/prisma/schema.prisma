@@ -148,6 +148,10 @@ model Submission {
   commitSha     String?
   /// Object-storage key of the uploaded zip when source = zip.
   zipKey        String?
+  /// Evaluator-supplied .env values, encrypted (AES-256-GCM, ENV_ENCRYPTION_KEY). Never logged.
+  envSealed     String?
+  /// Names of those keys only, for the report.
+  envKeys       String[]         @default([])
   createdAt     DateTime         @default(now())
   evaluations   Evaluation[]
 
@@ -169,6 +173,8 @@ model Evaluation {
   /// Root-cause category when runResult = failed.
   failureReason String?
   manifestKey   String?
+  /// Set on a re-run with new env values: stages 1–3 were reused from this evaluation.
+  rerunOfId     String?
   startedAt     DateTime?
   finishedAt    DateTime?
   createdAt     DateTime         @default(now())

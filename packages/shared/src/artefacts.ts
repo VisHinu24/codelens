@@ -16,6 +16,8 @@ export const artefactKeys = (orgId: string, evaluationId: string) => {
     reportPdf: `${root}/report.pdf`,
     /** Install/setup outputs (result, evidence). */
     setupFile: (name: string) => `${root}/setup/${name}`,
+    /** Runtime outputs (boot ladder result, evidence). */
+    runtimeFile: (name: string) => `${root}/runtime/${name}`,
     /** Static analysis outputs (report, findings, evidence, ...). */
     staticFile: (name: string) => `${root}/static/${name}`,
     /** Raw output of one pipeline stage. */

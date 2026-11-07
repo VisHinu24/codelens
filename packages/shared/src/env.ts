@@ -13,6 +13,14 @@ export const ServerEnvSchema = z.object({
   QUEUE_PREFIX: z.string().min(1).default('codelens'),
   /** Org every request belongs to until auth lands (Phase 15). */
   DEFAULT_ORG_ID: z.string().min(1).default('org_default'),
+  /**
+   * Encrypts evaluator-supplied .env values at rest (32 bytes, base64). Without it, the API
+   * refuses env values. Generate one with `openssl rand -base64 32`.
+   */
+  ENV_ENCRYPTION_KEY: z
+    .string()
+    .refine((v) => Buffer.from(v, 'base64').length === 32, 'Must be 32 bytes, base64-encoded')
+    .optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 export type ServerEnv = z.infer<typeof ServerEnvSchema>;

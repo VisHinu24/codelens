@@ -3,6 +3,7 @@ import {
   createEvaluationQueue,
   createLogger,
   createStorage,
+  secretBox,
   storageConfigFromEnv,
 } from '@codelens/server';
 import { parseEnv, QUEUE_NAMES, ServerEnvSchema } from '@codelens/shared';
@@ -13,6 +14,7 @@ import { z } from 'zod';
 import { createIngestStage, evaluationWorkDir } from './ingest';
 import { createStaticAnalysisStage } from './static-analysis';
 import { reapSandboxes, sandboxConfigFromEnv, sandboxLimiter } from '@codelens/sandbox';
+import { createRuntimeStage } from './runtime';
 import { createSetupStage } from './setup';
 import { createPipelineWorker, type StageHandlers } from './pipeline';
 import { stubHandlers } from './stages';
@@ -35,6 +37,7 @@ const queue = createEvaluationQueue({ redisUrl: env.REDIS_URL, prefix: env.QUEUE
 
 const sandbox = sandboxConfigFromEnv(process.env);
 const limiter = sandboxLimiter(env.SANDBOX_MAX_CONCURRENT);
+const secrets = env.ENV_ENCRYPTION_KEY ? secretBox(env.ENV_ENCRYPTION_KEY) : undefined;
 
 // Real stages replace stubs phase by phase.
 const handlers: StageHandlers = {
@@ -42,6 +45,7 @@ const handlers: StageHandlers = {
   ingest: createIngestStage({ workRoot: env.WORK_DIR }),
   static_analysis: createStaticAnalysisStage({ workRoot: env.WORK_DIR }),
   setup: createSetupStage({ workRoot: env.WORK_DIR, sandbox, limiter }),
+  runtime: createRuntimeStage({ workRoot: env.WORK_DIR, sandbox, limiter, secrets }),
 };
 
 const worker = createPipelineWorker({

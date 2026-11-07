@@ -1,22 +1,27 @@
-import type { Evaluation, PrismaClient, Submission } from '@codelens/db';
+import type { Evaluation, Prisma, PrismaClient, Submission } from '@codelens/db';
 import {
   enqueueStage,
   requeueStage,
   type EvaluationQueue,
   type Logger,
+  type SecretBox,
   type Storage,
 } from '@codelens/server';
 import {
+  artefactKeys,
   CreateUrlEvaluationSchema,
   CreateZipEvaluationFieldsSchema,
   EvaluationIdParamsSchema,
   firstUnfinishedStage,
   MAX_ZIP_BYTES,
+  SetEvaluationEnvSchema,
   STAGES,
   StageStatusMapSchema,
   submissionZipKey,
+  type EnvValues,
   type EvaluationView,
   type StageName,
+  type StageStatusMap,
 } from '@codelens/shared';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -33,7 +38,12 @@ export type EvaluationRouteDeps = {
   logger: Logger;
   /** Until auth (Phase 15), every request belongs to this org. */
   orgId: string;
+  /** Encrypts evaluator .env values; without it they're refused. */
+  secrets?: SecretBox;
 };
+
+/** Stages a re-run with new env values reuses; runtime and API testing run again. */
+const REUSED_ON_ENV_RERUN = ['ingest', 'static_analysis', 'setup'] as const;
 
 type SubmissionFields = {
   source: 'url' | 'zip';
@@ -43,6 +53,8 @@ type SubmissionFields = {
   branch?: string;
   commitSha?: string;
   zipKey?: string;
+  envSealed?: string;
+  envKeys?: string[];
 };
 
 const upload = multer({
@@ -81,6 +93,7 @@ function toView(evaluation: Evaluation & { submission: Submission }): Evaluation
       evaluation.startedAt && evaluation.finishedAt
         ? evaluation.finishedAt.getTime() - evaluation.startedAt.getTime()
         : null,
+    rerunOf: evaluation.rerunOfId,
     stages: STAGES.map((name) => {
       const status = statuses[name];
       return status
@@ -95,6 +108,7 @@ function toView(evaluation: Evaluation & { submission: Submission }): Evaluation
       branch: submission.branch,
       commitSha: submission.commitSha,
       cohortId: submission.cohortId,
+      envKeys: submission.envKeys,
     },
   };
 }
@@ -102,6 +116,19 @@ function toView(evaluation: Evaluation & { submission: Submission }): Evaluation
 export function evaluationsRouter(deps: EvaluationRouteDeps) {
   const { prisma, queue, storage, orgId } = deps;
   const router = Router();
+
+  /** Encrypted values + key names for the submission row, or nothing when none were given. */
+  function sealEnv(env: EnvValues | undefined) {
+    if (!env || !Object.keys(env).length) return {};
+    if (!deps.secrets) {
+      throw new HttpError(
+        503,
+        'env_unavailable',
+        'This server cannot store .env values (ENV_ENCRYPTION_KEY is not set)',
+      );
+    }
+    return { envSealed: deps.secrets.seal(env), envKeys: Object.keys(env).sort() };
+  }
 
   async function assertCohort(cohortId: string | undefined) {
     if (!cohortId) return;
@@ -148,6 +175,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
       commitSha: body.commitSha,
       submitterName: body.submitterName,
       cohortId: body.cohortId,
+      ...sealEnv(body.env),
     });
   }
 
@@ -168,6 +196,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
         zipKey,
         submitterName: fields.submitterName,
         cohortId: fields.cohortId,
+        ...sealEnv(fields.env),
       });
     } finally {
       if (file) await unlink(file.path).catch(() => {});
@@ -221,6 +250,91 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
     });
     await requeueStage(queue, { evaluationId: id, orgId, stage });
     res.status(202).json({ id, status: 'queued', resumeFrom: stage });
+  });
+
+  /**
+   * Supplies (or replaces) real .env values and re-runs only runtime and API testing: a new
+   * evaluation reuses this one's ingest, static analysis and install results.
+   */
+  router.put('/:id/env', async (req, res) => {
+    const { id } = EvaluationIdParamsSchema.parse(req.params);
+    const { env } = SetEvaluationEnvSchema.parse(req.body ?? {});
+    const evaluation = await findEvaluation(id);
+    if (evaluation.status === 'queued' || evaluation.status === 'running') {
+      throw new HttpError(409, 'busy', 'Wait for the evaluation to finish before re-running it');
+    }
+    const statuses = StageStatusMapSchema.parse(evaluation.stageStatuses);
+    if (!REUSED_ON_ENV_RERUN.every((s) => statuses[s]?.status === 'completed')) {
+      throw new HttpError(
+        409,
+        'not_rerunnable',
+        'Ingest, static analysis and install must have completed to re-run with new values',
+      );
+    }
+    const sealed = sealEnv(env);
+    const reused: StageStatusMap = Object.fromEntries(
+      REUSED_ON_ENV_RERUN.map((s) => [s, statuses[s]]),
+    );
+
+    const rerun = await prisma.$transaction(async (tx) => {
+      await tx.submission.update({
+        where: { id: evaluation.submissionId },
+        data: { envSealed: sealed.envSealed ?? null, envKeys: sealed.envKeys ?? [] },
+      });
+      const created = await tx.evaluation.create({
+        data: {
+          submissionId: evaluation.submissionId,
+          status: 'queued',
+          stage: 'runtime',
+          stageStatuses: reused as Prisma.InputJsonValue,
+          rerunOfId: id,
+        },
+      });
+      const findings = await tx.finding.findMany({
+        where: { evaluationId: id, module: { in: ['M1', 'M2', 'M3'] } },
+      });
+      await tx.finding.createMany({
+        data: findings.map(({ id: _id, evaluationId: _e, createdAt: _c, ...f }) => ({
+          ...f,
+          evaluationId: created.id,
+          evidence: f.evidence as Prisma.InputJsonValue,
+        })),
+      });
+      return created;
+    });
+
+    // Later stages read these by their own evaluation's keys.
+    const from = artefactKeys(orgId, id);
+    const to = artefactKeys(orgId, rerun.id);
+    for (const [a, b] of [
+      [from.manifest, to.manifest],
+      [from.setupFile('result.json'), to.setupFile('result.json')],
+      [from.setupFile('evidence.json'), to.setupFile('evidence.json')],
+    ] as const) {
+      if (await storage.exists(a)) await storage.putJson(b, await storage.getJson(a));
+    }
+    await prisma.evaluation.update({ where: { id: rerun.id }, data: { manifestKey: to.manifest } });
+
+    try {
+      await enqueueStage(queue, { evaluationId: rerun.id, orgId, stage: 'runtime' });
+    } catch (err) {
+      deps.logger.error({ err, evaluationId: rerun.id }, 'failed to enqueue re-run');
+      await prisma.evaluation.update({
+        where: { id: rerun.id },
+        data: { status: 'failed', finishedAt: new Date() },
+      });
+      throw new HttpError(503, 'queue_unavailable', 'Could not queue the re-run; try again');
+    }
+    res
+      .status(202)
+      .location(`/evaluations/${rerun.id}`)
+      .json({
+        id: rerun.id,
+        status: 'queued',
+        rerunOf: id,
+        resumeFrom: 'runtime',
+        envKeys: sealed.envKeys ?? [],
+      });
   });
 
   return router;

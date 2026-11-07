@@ -1,7 +1,7 @@
 /**
  * Thin Docker CLI runner. The CLI command is configurable so the same code drives
  * Docker Desktop (`docker`) or the Docker engine inside WSL2 Ubuntu with gVisor
- * (`wsl.exe -d Ubuntu -- docker`). Arguments are always an array, never a shell string.
+ * (`wsl.exe -d Ubuntu --exec docker`). Arguments are always an array, never a shell string.
  */
 import { spawn } from 'node:child_process';
 import type { Readable } from 'node:stream';
@@ -30,9 +30,16 @@ const tail = (s: string, max: number) => (s.length > max ? s.slice(s.length - ma
 export class DockerCli {
   constructor(readonly command: string[]) {}
 
-  /** "docker" or "wsl.exe -d Ubuntu -- docker" */
+  /** "docker" or "wsl.exe -d Ubuntu --exec docker" */
   static fromString(cmd: string) {
-    return new DockerCli(cmd.trim().split(/\s+/));
+    const parts = cmd.trim().split(/\s+/);
+    // `wsl.exe ... -- docker` runs through a Linux shell that expands `$` in arguments;
+    // `--exec` passes them through untouched.
+    if (/^wsl(\.exe)?$/i.test(parts[0] ?? '')) {
+      const i = parts.indexOf('--');
+      if (i > 0) parts[i] = '--exec';
+    }
+    return new DockerCli(parts);
   }
 
   run(

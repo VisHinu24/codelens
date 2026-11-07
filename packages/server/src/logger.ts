@@ -19,6 +19,11 @@ export function createLogger(service: string, opts: { level?: string; pretty?: b
         '*.password',
         '*.secret',
         '*.token',
+        // Evaluator-supplied .env values (and anything shaped like them).
+        'req.body.env',
+        'env',
+        '*.env',
+        '*.evaluatorEnv',
       ],
       censor: '[redacted]',
     },
