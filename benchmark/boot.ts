@@ -11,13 +11,14 @@
  */
 import { analyzeProject, detectProject, loadTree } from '@codelens/analyzers';
 import { bootProject, type BootResult } from '@codelens/runtime';
-import { ensureProxy, PROXY, removeVolume, sandboxConfigFromEnv } from '@codelens/sandbox';
+import { removeVolume, sandboxConfigFromEnv } from '@codelens/sandbox';
 import { runInstall } from '@codelens/setup';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { benchDir, materialize, pool } from './clone';
 import { BenchmarkFileSchema } from './schema';
+import { proxyOnline as isOnline, waitForUplink as waitUplink } from './uplink';
 
 const { values: args } = parseArgs({
   options: {
@@ -57,33 +58,8 @@ console.log(
   `Booting ${repos.length} repos with no .env (runtime: ${config.runtime ?? 'default'}, concurrency ${args.concurrency})\n`,
 );
 
-/** Install needs the npm proxy online; a dropped connection must not look like a bad repo. */
-async function proxyOnline() {
-  await ensureProxy(config);
-  const res = await config.docker.run(
-    [
-      'exec',
-      PROXY.container,
-      'wget',
-      '-q',
-      '-T',
-      '10',
-      '-O',
-      '/dev/null',
-      'https://registry.npmjs.org/is-number',
-    ],
-    { timeoutMs: 30_000 },
-  );
-  return res.code === 0;
-}
-async function waitForUplink() {
-  for (let i = 0; i < 20; i++) {
-    if (await proxyOnline()) return true;
-    if (i === 0) console.log('     (npm proxy has no internet; waiting)');
-    await new Promise((r) => setTimeout(r, 15_000));
-  }
-  return false;
-}
+const proxyOnline = () => isOnline(config);
+const waitForUplink = () => waitUplink(config);
 
 async function attempt(repo: (typeof repos)[number]): Promise<Row> {
   const t0 = Date.now();

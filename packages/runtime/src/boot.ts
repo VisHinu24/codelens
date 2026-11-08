@@ -15,6 +15,7 @@ import type { Sandbox } from '@codelens/sandbox';
 import type { ProjectManifest } from '@codelens/shared';
 import { PORTS, redact, toShellEnv, type EnvEntry, type RunEnv } from './env';
 import { SANDBOX_SHIM_DIR, SHIM_DIR } from './paths';
+import { ENV_FILE, killGroup, launch, parseLines, probe, type Launched } from './proc';
 import { harnessRouters, startPlan, type ReadFile, type StartPlan } from './start';
 
 export type Tier = 1 | 2 | 3 | 4;
@@ -40,6 +41,10 @@ export type BootAttempt = {
   command: string;
   outcome: 'up' | 'exited' | 'timeout';
   port?: number;
+  /** How the port was found: the server's listen call, its log output, the code, or a guess. */
+  portSource?: 'listen' | 'log' | 'code' | 'fallback';
+  /** `GET /` returned an HTML page (e.g. an Express app serving the built frontend). */
+  html?: boolean;
   /** Status of `GET /` (any status means the server answered); null when it accepted but didn't reply. */
   httpStatus?: number | null;
   exitCode?: number | null;
@@ -58,7 +63,7 @@ export type BootResult = {
   reason?: string;
   plan: StartPlan | null;
   /** The running server (left running for later stages in the same sandbox). */
-  running?: { port: number; pid: number };
+  running?: Launched & { port: number; tier: 1 | 2 | 3 };
   attempts: BootAttempt[];
   /** Every value the app saw that wasn't real: chosen up front, found at runtime, or supplied. */
   env: EnvEntry[];
@@ -69,20 +74,27 @@ export type BootResult = {
   durationMs: number;
 };
 
-const sh = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-const ENV_FILE = '/tmp/.codelens-env';
+const tierName = (tier: 1 | 2 | 3) => `backend-${tier}`;
 
-function parseLines<T>(text: string): T[] {
-  const out: T[] = [];
-  for (const line of text.split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      out.push(JSON.parse(line) as T);
-    } catch {
-      // a partially written last line
-    }
-  }
-  return out;
+/** Copies the shim files in and writes the private env file every process starts with. */
+export async function prepareSandbox(
+  sb: Sandbox,
+  env: RunEnv,
+  seed: string,
+  startupMs: number,
+): Promise<void> {
+  await sb.copyDir(SHIM_DIR, SANDBOX_SHIM_DIR);
+  await sb.writeFile(
+    ENV_FILE,
+    toShellEnv({
+      ...env.values,
+      CODELENS_SHIM_SEED: seed,
+      CODELENS_MOCK_PORT: String(PORTS.mock),
+      CODELENS_MOCK_LOG: '/tmp/.codelens-mocks.log',
+      CODELENS_PRIVATE_KEYS: env.privateKeys.join(','),
+      CODELENS_STARTUP_MS: String(startupMs),
+    }) + '\n',
+  );
 }
 
 /** The most telling line of a crash log, e.g. "Error: Cannot find module 'x'". */
@@ -118,6 +130,10 @@ export async function runBootLadder(opts: {
   mongoVersion?: string | null;
   /** Per tier, waiting for the server to answer. */
   tierTimeoutMs?: number;
+  /** Ports found in the backend's code, probed right away. */
+  codePorts?: number[];
+  /** The caller already ran `prepareSandbox`. */
+  prepared?: boolean;
   log?: (msg: string, data?: Record<string, unknown>) => void;
 }): Promise<BootResult> {
   const started = Date.now();
@@ -152,18 +168,7 @@ export async function runBootLadder(opts: {
     prefix: r.prefix,
   }));
 
-  await sb.copyDir(SHIM_DIR, SANDBOX_SHIM_DIR);
-  await sb.writeFile(
-    ENV_FILE,
-    toShellEnv({
-      ...opts.env.values,
-      CODELENS_SHIM_SEED: opts.seed,
-      CODELENS_MOCK_PORT: String(PORTS.mock),
-      CODELENS_MOCK_LOG: '/tmp/.codelens-mocks.log',
-      CODELENS_PRIVATE_KEYS: opts.env.privateKeys.join(','),
-      CODELENS_STARTUP_MS: String(timeout + 15_000),
-    }) + '\n',
-  );
+  if (!opts.prepared) await prepareSandbox(sb, opts.env, opts.seed, timeout + 15_000);
   const cwd = plan.dir === '.' ? '/work/src' : `/work/src/${plan.dir}`;
 
   let mockStarted = false;
@@ -183,9 +188,8 @@ export async function runBootLadder(opts: {
       mockStarted = true;
     }
 
-    const shimLog = `/tmp/.codelens-shim-${tier}.log`;
-    const exitFile = `/tmp/.codelens-exit-${tier}`;
-    const appLog = `/tmp/.codelens-app-${tier}.log`;
+    const name = tierName(tier);
+    const exitFile = `/tmp/.codelens-exit-${name}`;
     const harnessResult = '/tmp/.codelens-harness.json';
     let command = plan.command;
     const extra: Record<string, string> = {};
@@ -205,46 +209,16 @@ export async function runBootLadder(opts: {
         CODELENS_EXIT_FILE: exitFile,
       });
     }
-    const script = [
-      'set -a',
-      `. ${ENV_FILE}`,
-      'set +a',
-      `export CODELENS_SHIM_MODE=${MODES[tier]} CODELENS_SHIM_LOG=${shimLog}`,
-      `export NODE_OPTIONS="--require=/opt/codelens/watch.cjs --require=${SANDBOX_SHIM_DIR}/shim.cjs"`,
-      ...Object.entries(extra).map(([k, v]) => `export ${k}=${sh(v)}`),
-      `cd ${sh(cwd)} || exit 97`,
-      `${command} > ${appLog} 2>&1 < /dev/null`,
-      `echo $? > ${exitFile}`,
-    ].join('\n');
-    await sb.writeFile(`/tmp/.codelens-run-${tier}.sh`, script + '\n');
-    // Started from a file too: `$!` must not pass through a Docker CLI wrapper's shell.
-    await sb.writeFile(
-      `/tmp/.codelens-launch-${tier}.sh`,
-      `rm -f ${exitFile} ${shimLog}\nsetsid sh /tmp/.codelens-run-${tier}.sh > /dev/null 2>&1 < /dev/null &\necho $!\n`,
-    );
 
     const t0 = Date.now();
-    const launched = await sb.exec(`sh /tmp/.codelens-launch-${tier}.sh`, { timeoutMs: 30_000 });
-    const pid = Number(launched.stdout.trim().split('\n').at(-1));
-    opts.log?.('boot attempt started', { tier, command, pid });
-
-    const probe = await sb.exec(`node ${SANDBOX_SHIM_DIR}/probe.cjs`, {
-      env: {
-        NODE_OPTIONS: '',
-        CODELENS_SHIM_LOG: shimLog,
-        CODELENS_EXIT_FILE: exitFile,
-        CODELENS_PROBE_TIMEOUT: String(timeout),
-        CODELENS_PROBE_IGNORE: String(PORTS.mock),
-        PORT: opts.env.values.PORT ?? String(PORTS.backend),
-      },
-      timeoutMs: timeout + 60_000,
+    const launched = await launch(sb, { name, cwd, command, mode: MODES[tier], env: extra });
+    opts.log?.('boot attempt started', { tier, command, pid: launched.pid });
+    const verdict = await probe(sb, launched, {
+      timeoutMs: timeout,
+      ports: tier === 3 ? [PORTS.harness] : opts.codePorts,
+      ignore: [PORTS.mock],
+      portEnv: opts.env.values.PORT ?? String(PORTS.backend),
     });
-    const verdict = parseLines<{
-      state: 'up' | 'exited' | 'timeout';
-      port?: number;
-      status?: number | null;
-      code?: number | null;
-    }>(probe.stdout).at(-1) ?? { state: 'timeout' as const };
 
     const attempt: BootAttempt = {
       tier,
@@ -252,7 +226,14 @@ export async function runBootLadder(opts: {
       outcome: verdict.state,
       durationMs: Date.now() - t0,
       log: '',
-      ...(verdict.state === 'up' ? { port: verdict.port, httpStatus: verdict.status ?? null } : {}),
+      ...(verdict.state === 'up'
+        ? {
+            port: verdict.port,
+            httpStatus: verdict.status ?? null,
+            portSource: verdict.source,
+            html: verdict.html ?? false,
+          }
+        : {}),
       ...(verdict.state === 'exited' ? { exitCode: verdict.code ?? null } : {}),
     };
     if (tier === 3) {
@@ -267,7 +248,7 @@ export async function runBootLadder(opts: {
         }
       }
     }
-    attempt.log = clean(await sb.readFile(appLog, 200_000));
+    attempt.log = clean(await sb.readFile(launched.log, 200_000));
     result.attempts.push(attempt);
     opts.log?.('boot attempt finished', {
       tier,
@@ -279,12 +260,11 @@ export async function runBootLadder(opts: {
     if (verdict.state === 'up' && verdict.port) {
       result.tier = tier;
       result.label = TIER_LABELS[tier];
-      result.running = { port: verdict.port, pid };
+      result.running = { ...launched, port: verdict.port, tier };
       if (tier > 1) result.reason = failureReason(result.attempts);
       break;
     }
-    if (Number.isFinite(pid))
-      await sb.exec(`kill -KILL -- -${pid} 2>/dev/null; true`, { timeoutMs: 30_000 });
+    await killGroup(sb, launched);
   }
   if (result.tier === 4) result.reason = failureReason(result.attempts);
 
@@ -303,8 +283,10 @@ export async function runBootLadder(opts: {
     method?: string;
   };
   const events: ShimEvent[] = [];
-  for (const tier of [1, 2, 3]) {
-    events.push(...parseLines<ShimEvent>(await sb.readFile(`/tmp/.codelens-shim-${tier}.log`)));
+  for (const tier of [1, 2, 3] as const) {
+    events.push(
+      ...parseLines<ShimEvent>(await sb.readFile(`/tmp/.codelens-shim-${tierName(tier)}.log`)),
+    );
   }
   const known = new Set(result.env.map((e) => e.key));
   for (const e of events) {
