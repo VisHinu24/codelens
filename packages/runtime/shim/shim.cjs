@@ -7,14 +7,25 @@
  *   - (guarded) outbound HTTP(S) and fetch go to a local mock server; nodemailer sends are faked
  *   - (guarded) process.exit() during startup is blocked and logged
  *   - (harness) every Express app created is captured so routes can be served in-process
+ *   - node-config `config.get()` of a property no config file defines gets a typed stand-in
  *   - every server `listen` is logged so the runner knows which port to probe
  *
- * Config (env): CODELENS_SHIM_MODE boot|guarded|harness, CODELENS_SHIM_LOG, CODELENS_SHIM_SEED,
+ * Mode `frontend` (dev servers, builds): env stand-ins and the listen log only.
+ *
+ * Config (env): CODELENS_SHIM_MODE boot|guarded|harness|frontend, CODELENS_SHIM_LOG, CODELENS_SHIM_SEED,
  * CODELENS_MOCK_PORT, CODELENS_STARTUP_MS, CODELENS_PRIVATE_KEYS (evaluator keys: never logged).
  * Runs on Node 16-22, no dependencies, and never throws into the project.
  */
 if (global.__codelensShim) return;
 global.__codelensShim = true;
+// Package managers themselves (npm run, npx, yarn, pnpm) are left alone: wrapping their
+// process.env breaks them. The scripts they start load the shim through NODE_OPTIONS.
+if (
+  /[\\/](npm|npx|yarn|yarnpkg|pnpm|pnpx|corepack)(-cli)?(\.c?js)?$|[\\/]node_modules[\\/](npm|yarn|pnpm|corepack)[\\/]/.test(
+    String(process.argv[1] || ''),
+  )
+)
+  return;
 
 const fs = require('fs');
 const path = require('path');
@@ -79,6 +90,22 @@ try {
         log('env', { key: prop, type: type, value: value });
       }
       return target[prop];
+    },
+    // Without these, writes go through the proxy as a bare { value } descriptor, which Node's
+    // env object rejects ("only accepts a configurable, writable, and enumerable data descriptor").
+    // CRA/webpack builds do `process.env.NODE_ENV = ...` first thing.
+    set(target, prop, value) {
+      target[prop] = value;
+      return true;
+    },
+    defineProperty(target, prop, desc) {
+      if ('value' in desc) target[prop] = desc.value;
+      else Object.defineProperty(target, prop, desc);
+      return true;
+    },
+    deleteProperty(target, prop) {
+      delete target[prop];
+      return true;
     },
   });
   process.env = proxy;
@@ -383,6 +410,34 @@ function patchExpress(express) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// 5b. node-config: config/default.json is often git-ignored, so `config.get('mongoURI')` throws.
+//     A property no config file defines gets a stand-in, typed from its name like an env key.
+
+function patchConfig(config) {
+  const proto = config && typeof config.get === 'function' && Object.getPrototypeOf(config);
+  if (!proto || typeof proto.get !== 'function' || proto.__codelens) return;
+  Object.defineProperty(proto, '__codelens', { value: true });
+  const get = proto.get;
+  proto.get = function (property) {
+    try {
+      return get.apply(this, arguments);
+    } catch (e) {
+      if (typeof property !== 'string' || !/is not defined/.test(String(e && e.message))) throw e;
+      const key = property
+        .split('.')
+        .pop()
+        .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+        .replace(/[^A-Za-z0-9_]/g, '_')
+        .toUpperCase();
+      const type = KEY.test(key) ? inferType(key) : 'string';
+      const value = synthValue(key, type, { seed: SEED });
+      log('env', { key: 'config:' + property, type: type, value: value });
+      return type === 'port' || type === 'number' ? Number(value) : value;
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
 // 6. Hook module loading (CJS; ESM imports of these packages go through the same cache).
 
 const origLoad = Module._load;
@@ -397,7 +452,8 @@ Module._load = function (request) {
         if (/[\\/]mongodb[\\/]lib[\\/]index\.js$/.test(file))
           patchMongodb(require.cache[file].exports);
       }
-    } else if (request === 'nodemailer' && GUARDED) patchNodemailer(exp);
+    } else if (request === 'config') patchConfig(exp);
+    else if (request === 'nodemailer' && GUARDED) patchNodemailer(exp);
     else if (request === 'express' && HARNESS) patchExpress(exp);
   } catch (e) {
     log('shim_error', { part: 'load:' + request, message: String(e && e.message) });
@@ -408,7 +464,7 @@ Module._load = function (request) {
 // Load these up front from the project folder, so ES-module imports get the patched copies.
 try {
   const projectRequire = Module.createRequire(path.join(process.cwd(), 'noop.js'));
-  const eager = ['mongoose', 'mongodb'];
+  const eager = MODE === 'frontend' ? [] : ['mongoose', 'mongodb'];
   if (GUARDED) eager.push('nodemailer');
   if (HARNESS) eager.push('express');
   for (const name of eager) {

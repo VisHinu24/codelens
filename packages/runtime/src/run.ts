@@ -8,6 +8,7 @@ import type { ProjectManifest } from '@codelens/shared';
 import { runBootLadder, type BootResult } from './boot';
 import { buildEnv } from './env';
 import { mongoVersionFor, type ReadFile } from './start';
+import { runVerification, type RunResult } from './verify';
 
 export async function bootProject(opts: {
   evaluationId: string;
@@ -43,6 +44,48 @@ export async function bootProject(opts: {
         seed: opts.evaluationId,
         mongoVersion,
         tierTimeoutMs: opts.tierTimeoutMs,
+        log: opts.log,
+      }),
+  );
+}
+
+/**
+ * M4: boots the backend (fallback ladder), seeds data, starts the frontend, checks both stay up
+ * for 60 s and classifies the run, all in one sandbox on the install's volume.
+ */
+export async function runProject(
+  opts: Parameters<typeof bootProject>[0] & {
+    files?: readonly string[];
+    healthWindowMs?: number;
+    frontendTimeoutMs?: number;
+  },
+): Promise<RunResult> {
+  const mongoVersion = await mongoVersionFor(opts.manifest, opts.read);
+  const env = buildEnv(opts.manifest, { seed: opts.evaluationId, evaluator: opts.evaluator });
+  return Sandbox.run(
+    {
+      evaluationId: opts.evaluationId,
+      nodeVersion: opts.node,
+      mongoVersion,
+      config: opts.config,
+      volume: { name: opts.volume, keep: true },
+      // PRD: 30-minute wall clock per run; install already used part of it.
+      limits: { deadlineMs: 25 * 60_000 },
+      log: opts.log,
+    },
+    (sandbox) =>
+      runVerification({
+        sandbox,
+        manifest: opts.manifest,
+        read: opts.read,
+        files: opts.files,
+        env,
+        seed: opts.evaluationId,
+        nodeVersion: opts.node,
+        mongoVersion,
+        tierTimeoutMs: opts.tierTimeoutMs,
+        healthWindowMs: opts.healthWindowMs,
+        frontendTimeoutMs: opts.frontendTimeoutMs,
         log: opts.log,
       }),
   );

@@ -86,6 +86,16 @@ describe('shim', () => {
     expect(env.map((e) => e.key).sort()).toEqual(['JWT_SECRET', 'PORT']);
   });
 
+  it('writes to process.env still work (CRA/webpack overwrite NODE_ENV)', async () => {
+    const r = run('env-write.cjs', { env: { NODE_ENV: 'test' } });
+    expect(await r.exited).toBe(0);
+    expect(JSON.parse(r.out().trim())).toEqual({
+      nodeEnv: 'development',
+      defined: 'd',
+      deleted: false,
+    });
+  });
+
   it('boot mode lets process.exit through; guarded mode blocks it during startup', async () => {
     expect(await run('exit.cjs').exited).toBe(3);
     const g = run('exit.cjs', { mode: 'guarded' });
@@ -159,4 +169,32 @@ describe('shim', () => {
     expect(await httpJson(port, '/api/items/42')).toEqual({ status: 200, body: { id: '42' } });
     r.child.kill();
   }, 20_000);
+});
+
+describe('shim: package managers and node-config', () => {
+  it("leaves npm's own process alone (wrapping its env breaks npm)", async () => {
+    const r = run(join('bin', 'npm-cli.js'));
+    expect(await r.exited).toBe(0);
+    expect(JSON.parse(r.out())).toEqual({ secret: null });
+    expect(r.events()).toEqual([]);
+  });
+
+  it('config.get() of a property no config file defines gets a typed stand-in', async () => {
+    const dir = join(FIX, 'node_modules', 'config');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'index.js'),
+      `function Config() {}
+Config.prototype.get = function (p) { throw new Error('Configuration property "' + p + '" is not defined'); };
+module.exports = new Config();
+`,
+    );
+    const r = run('config-get.cjs');
+    expect(await r.exited).toBe(0);
+    expect(JSON.parse(r.out())).toEqual({ uri: 'mongodb://mongo:27017/codelens', port: 5000 });
+    expect(r.events().filter((e) => e.ev === 'env')).toEqual([
+      expect.objectContaining({ key: 'config:mongoURI', type: 'mongo_uri' }),
+      expect.objectContaining({ key: 'config:server.port', type: 'port', value: '5000' }),
+    ]);
+  });
 });

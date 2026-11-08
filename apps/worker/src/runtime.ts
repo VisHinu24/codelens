@@ -1,6 +1,7 @@
 /**
- * Runtime stage, M3a part: boots the installed project with no .env (synthesised values, the
- * shim, the fallback ladder) and records which tier it reached. Evaluator-supplied values are
+ * Runtime stage (M3a + M4): boots the installed project with no .env (synthesised values, the
+ * shim, the fallback ladder), seeds data, starts the frontend, checks both stay up for 60 s and
+ * classifies the run (Running / Partially running / Failed, with root causes). Evaluator-supplied values are
  * decrypted here, passed only into the sandbox, and redacted from every stored log.
  *
  * The stage always completes: a project that can't run is a result (Tier 4), not an error.
@@ -14,7 +15,15 @@ import {
   type sandboxLimiter,
 } from '@codelens/sandbox';
 import type { SecretBox } from '@codelens/server';
-import { bootFindings, bootProject, TIER_LABELS, type BootResult } from '@codelens/runtime';
+import {
+  bootFindings,
+  runFindings,
+  runProject,
+  STATUS_LABELS,
+  TIER_LABELS,
+  type BootResult,
+  type RunResult,
+} from '@codelens/runtime';
 import { runInstall, type SetupResult } from '@codelens/setup';
 import { ProjectManifestSchema } from '@codelens/shared';
 import type { StageHandler } from './pipeline';
@@ -35,54 +44,115 @@ export function createRuntimeStage(opts: {
     const manifest = ProjectManifestSchema.parse(await ctx.storage.getJson(ctx.keys.manifest));
     const setup = await ctx.storage.getJson<SetupSummary>(ctx.keys.setupFile('result.json'));
 
-    const save = async (result: BootResult) => {
+    const save = async (run: RunResult) => {
+      const result = run.boot;
       const logKeys: Record<number, string> = {};
       for (const a of result.attempts) {
         logKeys[a.tier] = await ctx.storage.putText(ctx.keys.log(`boot-tier${a.tier}.log`), a.log);
       }
+      // M4 logs: frontend attempts, seed script, backend build.
+      const extra: Record<string, string> = {};
+      const frontendLog = (run.frontend?.attempts ?? [])
+        .map((a) => `### ${a.kind}: ${a.command}  (${a.outcome})\n${a.log}`)
+        .join('\n\n');
+      if (frontendLog.trim()) extra.frontend = frontendLog;
+      if (run.seed?.log.trim()) extra.seed = run.seed.log;
+      if (run.prebuild?.log.trim()) extra.prebuild = run.prebuild.log;
+      const extraKeys: Record<string, string> = {};
+      for (const [name, text] of Object.entries(extra))
+        extraKeys[name] = await ctx.storage.putText(ctx.keys.log(`run-${name}.log`), text);
+
       const summary = {
         ...result,
         attempts: result.attempts.map(({ log: _log, ...a }) => ({ ...a, logKey: logKeys[a.tier] })),
       };
       const resultKey = await ctx.storage.putJson(ctx.keys.runtimeFile('boot.json'), summary);
-      const { findings, evidence } = bootFindings(result, { logs: logKeys, result: resultKey });
-      await ctx.saveFindings('M3a', findings);
-      const evidenceKey = await ctx.storage.putJson(
-        ctx.keys.runtimeFile('evidence.json'),
-        evidence,
-      );
+      const runKey = await ctx.storage.putJson(ctx.keys.runtimeFile('run.json'), {
+        ...run,
+        boot: { tier: result.tier, label: result.label, reason: result.reason, resultKey },
+        prebuild: run.prebuild && { ...run.prebuild, log: undefined, logKey: extraKeys.prebuild },
+        frontend: run.frontend && {
+          ...run.frontend,
+          attempts: run.frontend.attempts.map(({ log: _log, ...a }) => a),
+          logKey: extraKeys.frontend,
+        },
+        seed: run.seed && { ...run.seed, log: undefined, logKey: extraKeys.seed },
+      });
+      const m3a = bootFindings(result, { logs: logKeys, result: resultKey });
+      const upTier = result.running?.tier ?? result.attempts[0]?.tier;
+      const backendLog = upTier ? result.attempts.find((a) => a.tier === upTier)?.log : undefined;
+      const m4 = runFindings(run, {
+        result: runKey,
+        logs: {
+          backend: upTier ? logKeys[upTier] : undefined,
+          frontend: extraKeys.frontend,
+          seed: extraKeys.seed,
+          prebuild: extraKeys.prebuild,
+        },
+        logText: { backend: backendLog, ...extra },
+      });
+      await ctx.saveFindings('M3a', m3a.findings);
+      await ctx.saveFindings('M4', m4.findings);
+      const evidenceKey = await ctx.storage.putJson(ctx.keys.runtimeFile('evidence.json'), [
+        ...m3a.evidence,
+        ...m4.evidence,
+      ]);
       ctx.log.info(
         {
+          status: run.status,
+          causes: run.causes.map((c) => `${c.part}:${c.category}`),
           tier: result.tier,
-          label: result.label,
           attempts: result.attempts.map((a) => `${a.tier}:${a.outcome}`),
+          frontend: run.frontend?.mode ?? null,
+          seed: run.seed?.source ?? null,
           envKeys: result.env.length,
           mocks: result.mocks.length,
-          durationMs: result.durationMs,
+          durationMs: run.durationMs,
         },
-        'boot finished',
+        'runtime verification finished',
       );
       return {
         status: 'completed' as const,
-        artefacts: { boot: resultKey, evidence: evidenceKey },
+        artefacts: { run: runKey, boot: resultKey, evidence: evidenceKey },
       };
     };
-    const notRun = (reason: string): BootResult => ({
-      tier: 4,
-      label: TIER_LABELS[4],
-      reason,
-      plan: null,
-      attempts: [],
-      env: [],
-      mocks: [],
-      exitsBlocked: [],
-      uncaught: [],
-      mongo: { version: null, redirects: [] },
-      durationMs: 0,
-    });
+    const notRun = (
+      reason: string,
+      category: 'no_backend' | 'install_failed',
+      part: 'backend' | 'setup',
+    ): RunResult => {
+      const boot: BootResult = {
+        tier: 4,
+        label: TIER_LABELS[4],
+        reason,
+        plan: null,
+        attempts: [],
+        env: [],
+        mocks: [],
+        exitsBlocked: [],
+        uncaught: [],
+        mongo: { version: null, redirects: [] },
+        durationMs: 0,
+      };
+      return {
+        status: 'failed',
+        label: STATUS_LABELS.failed,
+        causes: [{ part, category, detail: reason }],
+        boot,
+        prebuild: null,
+        backend: { codePorts: [], health: null, crash: null },
+        frontend: null,
+        seed: null,
+        durationMs: 0,
+      };
+    };
 
-    if (!manifest.backend) return save(notRun('No backend was found in the project.'));
-    if (!setup.ok) return save(notRun("The project's dependencies could not be installed."));
+    if (!manifest.backend)
+      return save(notRun('No backend was found in the project.', 'no_backend', 'backend'));
+    if (!setup.ok)
+      return save(
+        notRun("The project's dependencies could not be installed.", 'install_failed', 'setup'),
+      );
 
     const projectDir = await ensureSource(ctx, opts.workRoot, manifest);
     const tree = await loadTree(projectDir);
@@ -108,7 +178,11 @@ export function createRuntimeStage(opts: {
       );
       if (!again.ok || !again.volume)
         return save(
-          notRun("The project's dependencies could not be installed again for this run."),
+          notRun(
+            "The project's dependencies could not be installed again for this run.",
+            'install_failed',
+            'setup',
+          ),
         );
       volume = again.volume;
       node = again.node as SandboxNodeVersion;
@@ -122,10 +196,11 @@ export function createRuntimeStage(opts: {
       ctx.log.warn('evaluator env values present but ENV_ENCRYPTION_KEY is not set; ignoring them');
 
     const result = await opts.limiter(() =>
-      bootProject({
+      runProject({
         evaluationId: ctx.evaluationId,
         manifest,
         read: (f) => tree.read(f),
+        files: tree.files,
         config: opts.sandbox,
         volume: volume!,
         node,
