@@ -16,8 +16,15 @@
  */
 const fs = require('fs');
 const path = require('path');
-const Module = require('module');
 const { pathToFileURL } = require('url');
+const {
+  short,
+  timeout,
+  projectRequireFrom,
+  tryRequire,
+  mongoDriver,
+  textKind,
+} = require('./util.cjs');
 
 const env = process.env;
 const MODE = env.CODELENS_SEED_MODE || 'count';
@@ -26,14 +33,7 @@ const MODELS = JSON.parse(env.CODELENS_SEED_MODELS || '[]');
 const PER_MODEL = Number(env.CODELENS_SEED_PER_MODEL || 2);
 const OUT = env.CODELENS_SEED_OUT || '/tmp/.codelens-seed.json';
 
-const projectRequire = Module.createRequire(path.join(process.cwd(), 'noop.js'));
-const tryRequire = (req, name) => {
-  try {
-    return req(name);
-  } catch (e) {
-    return null;
-  }
-};
+const projectRequire = projectRequireFrom(process.cwd());
 const exit = (global.__codelensExit || process.exit).bind(process);
 const result = { mode: MODE, models: [], loadErrors: [], counts: null, error: null };
 const write = () => {
@@ -41,22 +41,7 @@ const write = () => {
     fs.writeFileSync(OUT, JSON.stringify(result));
   } catch (e) {}
 };
-const short = (e) => String((e && e.message) || e).slice(0, 300);
-const timeout = (p, ms, what) =>
-  Promise.race([
-    p,
-    new Promise((_, reject) => setTimeout(() => reject(new Error(what + ' timed out')), ms)),
-  ]);
-
-function driver() {
-  const direct = tryRequire(projectRequire, 'mongodb');
-  if (direct) return direct;
-  try {
-    return Module.createRequire(projectRequire.resolve('mongoose'))('mongodb');
-  } catch (e) {
-    return null;
-  }
-}
+const driver = () => mongoDriver(projectRequire);
 
 async function withClient(fn) {
   const mongodb = driver();
@@ -100,20 +85,22 @@ async function count() {
 const num = (v) => (Array.isArray(v) ? v[0] : v);
 const last = (p) => p.split('.').pop().toLowerCase();
 
+const SEED_TEXT = {
+  email: (n, i) => 'codelens.seed' + (i + 1) + '@example.com',
+  password: () => 'Codelens#Seed123',
+  phone: (n, i) => '98765432' + String(10 + i).slice(-2),
+  url: (n, i) => 'https://example.com/codelens/' + n + '-' + (i + 1) + '.png',
+  username: (n, i) => 'codelens_user' + (i + 1),
+  slug: (n, i) => 'sample-' + n + '-' + (i + 1),
+  role: () => 'user',
+  color: () => '#336699',
+  zip: (n, i) => '56000' + i,
+};
+
 function stringFor(field, i, o) {
   const name = last(field);
-  let v;
-  if (/e-?mail/.test(name)) v = 'codelens.seed' + (i + 1) + '@example.com';
-  else if (/password|passwd|pwd/.test(name)) v = 'Codelens#Seed123';
-  else if (/phone|mobile|contact|tel/.test(name)) v = '98765432' + String(10 + i).slice(-2);
-  else if (/url|image|img|avatar|photo|picture|thumbnail|logo|banner|cover|link|src/.test(name))
-    v = 'https://example.com/codelens/' + name + '-' + (i + 1) + '.png';
-  else if (/username|handle|login/.test(name)) v = 'codelens_user' + (i + 1);
-  else if (/slug/.test(name)) v = 'sample-' + name + '-' + (i + 1);
-  else if (/role/.test(name)) v = 'user';
-  else if (/color|colour/.test(name)) v = '#336699';
-  else if (/zip|pin|postal/.test(name)) v = '56000' + i;
-  else v = 'Sample ' + field.split('.').pop() + ' ' + (i + 1);
+  const kind = textKind(name);
+  let v = kind ? SEED_TEXT[kind](name, i) : 'Sample ' + field.split('.').pop() + ' ' + (i + 1);
   o = o || {};
   const max = num(o.maxlength !== undefined ? o.maxlength : o.maxLength);
   const min = num(o.minlength !== undefined ? o.minlength : o.minLength);

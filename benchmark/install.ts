@@ -9,14 +9,15 @@
  *
  * Install scripts of real projects run here, but only inside sandboxes.
  */
-import { detectProject, loadTree } from '@codelens/analyzers';
-import { ensureProxy, PROXY, removeVolume, sandboxConfigFromEnv } from '@codelens/sandbox';
-import { runInstall, type SetupResult } from '@codelens/setup';
+import { removeVolume, sandboxConfigFromEnv } from '@codelens/sandbox';
+import type { SetupResult } from '@codelens/setup';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { benchDir, materialize, pool } from './clone';
+import { benchDir, pool } from './clone';
+import { analyzeRepo, installRepo } from './prepare';
 import { BenchmarkFileSchema } from './schema';
+import { proxyOnline, waitForUplink } from './uplink';
 
 const { values: args } = parseArgs({
   options: {
@@ -53,47 +54,17 @@ console.log(
   `Installing ${repos.length} repos (runtime: ${config.runtime ?? 'default'}, concurrency ${args.concurrency})\n`,
 );
 
-/** Can the npm proxy reach npmjs.org right now? (A flaky connection must not look like a bad repo.) */
-async function proxyOnline() {
-  await ensureProxy(config);
-  const res = await config.docker.run(
-    [
-      'exec',
-      PROXY.container,
-      'wget',
-      '-q',
-      '-T',
-      '10',
-      '-O',
-      '/dev/null',
-      'https://registry.npmjs.org/is-number',
-    ],
-    { timeoutMs: 30_000 },
-  );
-  return res.code === 0;
-}
-
-async function waitForUplink() {
-  for (let i = 0; i < 20; i++) {
-    if (await proxyOnline()) return true;
-    if (i === 0)
-      console.log('     (npm proxy has no internet; waiting for the connection to come back)');
-    await new Promise((r) => setTimeout(r, 15_000));
-  }
-  return false;
-}
-
 let outages = 0;
 const rows = await pool(repos, Number(args.concurrency), async (repo): Promise<Row> => {
-  if (!(await waitForUplink())) {
+  if (!(await waitForUplink(config))) {
     return { id: repo.id, ok: false, ms: 0, error: 'npm proxy had no internet for 5 minutes' };
   }
   const first = await attemptRepo(repo);
-  if (first.ok || (await proxyOnline())) return first;
+  if (first.ok || (await proxyOnline(config))) return first;
   // The connection dropped during this repo: retry once it's back, so it isn't counted as a failure.
   outages++;
   console.log(`     (connection dropped during ${repo.id}; retrying it)`);
-  await waitForUplink();
+  await waitForUplink(config);
   return attemptRepo(repo);
 });
 
@@ -101,17 +72,10 @@ async function attemptRepo(repo: (typeof repos)[number]): Promise<Row> {
   const t0 = Date.now();
   const volumeName = `codelens-bench-${repo.id.slice(0, 40)}`;
   try {
-    const { src, commitSha } = await materialize(repo);
-    const tree = await loadTree(src);
-    const manifest = await detectProject(tree, {
-      source: { type: 'url', repoUrl: repo.repoUrl, commitSha },
-    });
-    const result = await runInstall({
-      evaluationId: `bench${repo.id.replace(/[^a-z0-9]/g, '').slice(0, 30)}`,
-      manifest,
-      projectDir: src,
-      files: new Set(tree.files),
+    const project = await analyzeRepo(repo, { analyze: false });
+    const result = await installRepo(project, {
       config,
+      evaluationId: `bench${repo.id.replace(/[^a-z0-9]/g, '').slice(0, 30)}`,
       volumeName,
     });
     if (result.volume) await removeVolume(config, result.volume);

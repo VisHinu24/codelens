@@ -2,9 +2,13 @@ import { MANIFEST_SCHEMA_VERSION, STAGES } from '@codelens/shared';
 import express from 'express';
 import { pinoHttp } from 'pino-http';
 import { errorHandler } from './errors';
+import { rateLimit } from './rate-limit';
 import { evaluationsRouter, type EvaluationRouteDeps } from './routes/evaluations';
 
-export type AppDeps = EvaluationRouteDeps;
+export type AppDeps = EvaluationRouteDeps & {
+  /** Caps requests that start work (new evaluations, re-runs) per client IP; off when unset. */
+  writeLimitPerMinute?: number;
+};
 
 export function createApp(deps: AppDeps) {
   const app = express();
@@ -39,6 +43,13 @@ export function createApp(deps: AppDeps) {
     });
   });
 
+  if (deps.writeLimitPerMinute) {
+    const limit = rateLimit({ max: deps.writeLimitPerMinute, windowMs: 60_000 });
+    // Only requests that queue sandbox work; reads stay unlimited.
+    app.use('/evaluations', (req, res, next) =>
+      req.method === 'GET' ? next() : limit(req, res, next),
+    );
+  }
   app.use('/evaluations', evaluationsRouter(deps));
 
   app.use((_req, res) => {

@@ -7,7 +7,7 @@
  *
  * Documents are counted per collection before and after, which is the evidence either way.
  */
-import type { Sandbox } from '@codelens/sandbox';
+import { SANDBOX_SRC, sandboxCwd, type Sandbox } from '@codelens/sandbox';
 import type { ProjectManifest } from '@codelens/shared';
 import { posix } from 'node:path';
 import { synth } from './env';
@@ -20,7 +20,6 @@ type Pkg = { scripts?: Record<string, string> };
 export type SeedPlan = { dir: string; command: string; label: string } | null;
 
 const at = (dir: string, file: string) => (dir === '.' ? file : posix.join(dir, file));
-const cwdOf = (dir: string) => (dir === '.' ? '/work/src' : `/work/src/${dir}`);
 
 const SEED_SCRIPT =
   /^((db|data)[:-]?)?seeds?(er|ers)?([:-](dev|data|db|import|all|run|up))?$|^(data|db)[:-]import$|^import[:-]?data$/i;
@@ -134,12 +133,12 @@ export async function runSeed(opts: {
           : 'TS_NODE_TRANSPILE_ONLY=1 node -r ts-node/register';
     const models = opts.manifest.models.map((m) => ({
       name: m.name,
-      file: `/work/src/${m.location.file}`,
+      file: `${SANDBOX_SRC}/${m.location.file}`,
       fields: m.fields,
     }));
     const r = await runToEnd(sb, {
       name: `seed-${mode}-${round}`,
-      cwd: cwdOf(backendDir),
+      cwd: sandboxCwd(backendDir),
       command: `${runner} ${SANDBOX_SHIM_DIR}/seed.cjs`,
       mode: mode === 'count' ? 'none' : 'boot',
       env: {
@@ -180,7 +179,7 @@ export async function runSeed(opts: {
   if (opts.plan) {
     const r = await runToEnd(sb, {
       name: 'seed-project',
-      cwd: cwdOf(opts.plan.dir),
+      cwd: sandboxCwd(opts.plan.dir),
       command: opts.plan.command,
       mode: 'boot',
       timeoutMs: opts.timeoutMs ?? 90_000,

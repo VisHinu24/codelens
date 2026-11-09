@@ -11,9 +11,9 @@
  * Evaluator-supplied values reach the app through a private file, never a command line, and are
  * redacted from every log this returns.
  */
-import type { Sandbox } from '@codelens/sandbox';
+import { SANDBOX_SRC, sandboxCwd, type Sandbox } from '@codelens/sandbox';
 import type { ProjectManifest } from '@codelens/shared';
-import { PORTS, redact, toShellEnv, type EnvEntry, type RunEnv } from './env';
+import { PORTS, redactEnvValues, toShellEnv, type EnvEntry, type RunEnv } from './env';
 import { SANDBOX_SHIM_DIR, SHIM_DIR } from './paths';
 import { ENV_FILE, killGroup, launch, parseLines, probe, type Launched } from './proc';
 import { harnessRouters, startPlan, type ReadFile, type StartPlan } from './start';
@@ -121,7 +121,7 @@ export function failureReason(attempts: BootAttempt[]): string {
   return `The server didn't answer HTTP within the time limit${line ? ` (last error: ${line})` : '.'}`;
 }
 
-export async function runBootLadder(opts: {
+type BootOptions = {
   sandbox: Sandbox;
   manifest: ProjectManifest;
   read: ReadFile;
@@ -135,153 +135,138 @@ export async function runBootLadder(opts: {
   /** The caller already ran `prepareSandbox`. */
   prepared?: boolean;
   log?: (msg: string, data?: Record<string, unknown>) => void;
-}): Promise<BootResult> {
-  const started = Date.now();
+};
+
+type ShimEvent = {
+  ev: string;
+  key?: string;
+  type?: EnvEntry['type'];
+  value?: string;
+  code?: number | null;
+  where?: string;
+  message?: string;
+  from?: string;
+  to?: string;
+  service?: string;
+  method?: string;
+};
+
+const HARNESS_RESULT = '/tmp/.codelens-harness.json';
+
+/** Tiers 2 and 3 answer outgoing calls to third-party services with this mock server. */
+async function startMockServer(sb: Sandbox) {
+  await sb.exec(
+    `NODE_OPTIONS= setsid node ${SANDBOX_SHIM_DIR}/mock-server.cjs > /tmp/.codelens-mock.out 2>&1 < /dev/null &`,
+    {
+      env: {
+        CODELENS_MOCK_PORT: String(PORTS.mock),
+        CODELENS_MOCK_LOG: '/tmp/.codelens-mocks.log',
+      },
+      timeoutMs: 30_000,
+    },
+  );
+}
+
+/** Tiers 1–2 run the project's own start command; tier 3 runs it through the harness. */
+function tierCommand(
+  plan: StartPlan,
+  tier: 1 | 2 | 3,
+  routers: Array<{ file: string; prefix: string }>,
+): { command: string; extra: Record<string, string> } {
+  if (tier !== 3) return { command: plan.command, extra: {} };
+  const harness = `${SANDBOX_SHIM_DIR}/harness.cjs`;
+  const command =
+    plan.how === 'tsx'
+      ? `npx --no tsx ${harness}`
+      : plan.how === 'ts-node'
+        ? `TS_NODE_TRANSPILE_ONLY=1 node -r ts-node/register ${harness}`
+        : `node ${harness}`;
+  return {
+    command,
+    extra: {
+      CODELENS_HARNESS_ENTRY: `${SANDBOX_SRC}/${plan.entry}`,
+      CODELENS_HARNESS_ROUTERS: JSON.stringify(routers),
+      CODELENS_HARNESS_PORT: String(PORTS.harness),
+      CODELENS_HARNESS_RESULT: HARNESS_RESULT,
+      CODELENS_EXIT_FILE: `/tmp/.codelens-exit-${tierName(tier)}`,
+    },
+  };
+}
+
+/** What the harness wrote about the entry file and routers (tier 3). */
+async function readHarness(sb: Sandbox, clean: (t: string) => string) {
+  const h = (await sb.readFile(HARNESS_RESULT, 200_000)).trim();
+  if (!h) return undefined;
+  try {
+    const info = JSON.parse(h) as HarnessInfo;
+    if (info.entryError) info.entryError = clean(info.entryError);
+    return info;
+  } catch {
+    return undefined; // a half-written file
+  }
+}
+
+/** Starts one tier and waits for it to answer HTTP (or exit, or time out). */
+async function runTier(
+  opts: BootOptions,
+  plan: StartPlan,
+  tier: 1 | 2 | 3,
+  ctx: {
+    routers: Array<{ file: string; prefix: string }>;
+    timeout: number;
+    clean: (t: string) => string;
+  },
+) {
   const sb = opts.sandbox;
-  const timeout = opts.tierTimeoutMs ?? 45_000;
-  const clean = (text: string) => redact(text, opts.env.values, opts.env.privateKeys);
-  const result: BootResult = {
-    tier: 4,
-    label: TIER_LABELS[4],
-    plan: null,
-    attempts: [],
-    env: [...opts.env.entries],
-    mocks: [],
-    exitsBlocked: [],
-    uncaught: [],
-    mongo: { version: opts.mongoVersion ?? null, redirects: [] },
-    durationMs: 0,
-  };
-  const finish = () => {
-    result.durationMs = Date.now() - started;
-    return result;
-  };
+  const { command, extra } = tierCommand(plan, tier, ctx.routers);
+  const t0 = Date.now();
+  const launched = await launch(sb, {
+    name: tierName(tier),
+    cwd: sandboxCwd(plan.dir),
+    command,
+    mode: MODES[tier],
+    env: extra,
+  });
+  opts.log?.('boot attempt started', { tier, command, pid: launched.pid });
+  const verdict = await probe(sb, launched, {
+    timeoutMs: ctx.timeout,
+    ports: tier === 3 ? [PORTS.harness] : opts.codePorts,
+    ignore: [PORTS.mock],
+    portEnv: opts.env.values.PORT ?? String(PORTS.backend),
+  });
 
-  const plan = await startPlan(opts.manifest, opts.read);
-  if ('error' in plan) {
-    result.reason = plan.error;
-    return finish();
-  }
-  result.plan = plan;
-  const routers = (await harnessRouters(opts.manifest, opts.read, plan.entry)).map((r) => ({
-    file: `/work/src/${r.file}`,
-    prefix: r.prefix,
-  }));
-
-  if (!opts.prepared) await prepareSandbox(sb, opts.env, opts.seed, timeout + 15_000);
-  const cwd = plan.dir === '.' ? '/work/src' : `/work/src/${plan.dir}`;
-
-  let mockStarted = false;
-  for (const tier of [1, 2, 3] as const) {
-    if (!sb.running) break;
-    if (tier > 1 && !mockStarted) {
-      await sb.exec(
-        `NODE_OPTIONS= setsid node ${SANDBOX_SHIM_DIR}/mock-server.cjs > /tmp/.codelens-mock.out 2>&1 < /dev/null &`,
-        {
-          env: {
-            CODELENS_MOCK_PORT: String(PORTS.mock),
-            CODELENS_MOCK_LOG: '/tmp/.codelens-mocks.log',
-          },
-          timeoutMs: 30_000,
-        },
-      );
-      mockStarted = true;
-    }
-
-    const name = tierName(tier);
-    const exitFile = `/tmp/.codelens-exit-${name}`;
-    const harnessResult = '/tmp/.codelens-harness.json';
-    let command = plan.command;
-    const extra: Record<string, string> = {};
-    if (tier === 3) {
-      const harness = `${SANDBOX_SHIM_DIR}/harness.cjs`;
-      command =
-        plan.how === 'tsx'
-          ? `npx --no tsx ${harness}`
-          : plan.how === 'ts-node'
-            ? `TS_NODE_TRANSPILE_ONLY=1 node -r ts-node/register ${harness}`
-            : `node ${harness}`;
-      Object.assign(extra, {
-        CODELENS_HARNESS_ENTRY: `/work/src/${plan.entry}`,
-        CODELENS_HARNESS_ROUTERS: JSON.stringify(routers),
-        CODELENS_HARNESS_PORT: String(PORTS.harness),
-        CODELENS_HARNESS_RESULT: harnessResult,
-        CODELENS_EXIT_FILE: exitFile,
-      });
-    }
-
-    const t0 = Date.now();
-    const launched = await launch(sb, { name, cwd, command, mode: MODES[tier], env: extra });
-    opts.log?.('boot attempt started', { tier, command, pid: launched.pid });
-    const verdict = await probe(sb, launched, {
-      timeoutMs: timeout,
-      ports: tier === 3 ? [PORTS.harness] : opts.codePorts,
-      ignore: [PORTS.mock],
-      portEnv: opts.env.values.PORT ?? String(PORTS.backend),
-    });
-
-    const attempt: BootAttempt = {
-      tier,
-      command: tier === 3 ? `${command}  # entry: ${plan.entry}` : command,
-      outcome: verdict.state,
-      durationMs: Date.now() - t0,
-      log: '',
-      ...(verdict.state === 'up'
-        ? {
-            port: verdict.port,
-            httpStatus: verdict.status ?? null,
-            portSource: verdict.source,
-            html: verdict.html ?? false,
-          }
-        : {}),
-      ...(verdict.state === 'exited' ? { exitCode: verdict.code ?? null } : {}),
-    };
-    if (tier === 3) {
-      const h = (await sb.readFile(harnessResult, 200_000)).trim();
-      if (h) {
-        try {
-          const info = JSON.parse(h) as HarnessInfo;
-          if (info.entryError) info.entryError = clean(info.entryError);
-          attempt.harness = info;
-        } catch {
-          // ignore a half-written file
+  const attempt: BootAttempt = {
+    tier,
+    command: tier === 3 ? `${command}  # entry: ${plan.entry}` : command,
+    outcome: verdict.state,
+    durationMs: Date.now() - t0,
+    log: '',
+    ...(verdict.state === 'up'
+      ? {
+          port: verdict.port,
+          httpStatus: verdict.status ?? null,
+          portSource: verdict.source,
+          html: verdict.html ?? false,
         }
-      }
-    }
-    attempt.log = clean(await sb.readFile(launched.log, 200_000));
-    result.attempts.push(attempt);
-    opts.log?.('boot attempt finished', {
-      tier,
-      outcome: attempt.outcome,
-      port: attempt.port,
-      ms: attempt.durationMs,
-    });
-
-    if (verdict.state === 'up' && verdict.port) {
-      result.tier = tier;
-      result.label = TIER_LABELS[tier];
-      result.running = { ...launched, port: verdict.port, tier };
-      if (tier > 1) result.reason = failureReason(result.attempts);
-      break;
-    }
-    await killGroup(sb, launched);
-  }
-  if (result.tier === 4) result.reason = failureReason(result.attempts);
-
-  // What the shim and the mock server saw, across all tiers.
-  type ShimEvent = {
-    ev: string;
-    key?: string;
-    type?: EnvEntry['type'];
-    value?: string;
-    code?: number | null;
-    where?: string;
-    message?: string;
-    from?: string;
-    to?: string;
-    service?: string;
-    method?: string;
+      : {}),
+    ...(verdict.state === 'exited' ? { exitCode: verdict.code ?? null } : {}),
   };
+  if (tier === 3) {
+    const info = await readHarness(sb, ctx.clean);
+    if (info) attempt.harness = info;
+  }
+  attempt.log = ctx.clean(await sb.readFile(launched.log, 200_000));
+  opts.log?.('boot attempt finished', {
+    tier,
+    outcome: attempt.outcome,
+    port: attempt.port,
+    ms: attempt.durationMs,
+  });
+  return { attempt, launched, port: verdict.state === 'up' ? verdict.port : undefined };
+}
+
+/** What the shim saw across all tiers: env keys read, blocked exits, crashes, MongoDB redirects. */
+async function collectShimEvents(sb: Sandbox, result: BootResult, clean: (t: string) => string) {
   const events: ShimEvent[] = [];
   for (const tier of [1, 2, 3] as const) {
     events.push(
@@ -305,6 +290,11 @@ export async function runBootLadder(opts: {
         result.mongo.redirects.push({ from: clean(e.from), to: e.to });
     }
   }
+  return events;
+}
+
+/** Calls the mock server and the shim's mail mock answered, counted per endpoint. */
+async function collectMocks(sb: Sandbox, events: ShimEvent[]) {
   const calls = [
     ...parseLines<MockCall>(await sb.readFile('/tmp/.codelens-mocks.log')),
     ...events
@@ -330,7 +320,69 @@ export async function runBootLadder(opts: {
         count: 1,
       });
   }
-  result.mocks = [...counted.values()].slice(0, 100);
+  return [...counted.values()].slice(0, 100);
+}
+
+/**
+ * Starts the backend, escalating until it answers HTTP: tier 1 as is (synthesised env, shim),
+ * tier 2 with third-party calls mocked, tier 3 through the harness that mounts the routers.
+ */
+export async function runBootLadder(opts: BootOptions): Promise<BootResult> {
+  const started = Date.now();
+  const sb = opts.sandbox;
+  const timeout = opts.tierTimeoutMs ?? 45_000;
+  const clean = (text: string) => redactEnvValues(text, opts.env.values, opts.env.privateKeys);
+  const result: BootResult = {
+    tier: 4,
+    label: TIER_LABELS[4],
+    plan: null,
+    attempts: [],
+    env: [...opts.env.entries],
+    mocks: [],
+    exitsBlocked: [],
+    uncaught: [],
+    mongo: { version: opts.mongoVersion ?? null, redirects: [] },
+    durationMs: 0,
+  };
+  const finish = () => {
+    result.durationMs = Date.now() - started;
+    return result;
+  };
+
+  const plan = await startPlan(opts.manifest, opts.read);
+  if ('error' in plan) {
+    result.reason = plan.error;
+    return finish();
+  }
+  result.plan = plan;
+  const routers = (await harnessRouters(opts.manifest, opts.read, plan.entry)).map((r) => ({
+    file: `${SANDBOX_SRC}/${r.file}`,
+    prefix: r.prefix,
+  }));
+  if (!opts.prepared) await prepareSandbox(sb, opts.env, opts.seed, timeout + 15_000);
+
+  for (const tier of [1, 2, 3] as const) {
+    if (!sb.running) break;
+    if (tier === 2) await startMockServer(sb);
+    const { attempt, launched, port } = await runTier(opts, plan, tier, {
+      routers,
+      timeout,
+      clean,
+    });
+    result.attempts.push(attempt);
+    if (port) {
+      result.tier = tier;
+      result.label = TIER_LABELS[tier];
+      result.running = { ...launched, port, tier };
+      if (tier > 1) result.reason = failureReason(result.attempts);
+      break;
+    }
+    await killGroup(sb, launched);
+  }
+  if (result.tier === 4) result.reason = failureReason(result.attempts);
+
+  const events = await collectShimEvents(sb, result, clean);
+  result.mocks = await collectMocks(sb, events);
   result.env.sort((a, b) => a.key.localeCompare(b.key));
   return finish();
 }

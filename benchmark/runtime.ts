@@ -11,14 +11,13 @@
  *
  * Projects' code runs here, but only inside sandboxes (no internet while running).
  */
-import { analyzeProject, detectProject, loadTree } from '@codelens/analyzers';
 import { runProject, type RunResult } from '@codelens/runtime';
 import { removeVolume, sandboxConfigFromEnv } from '@codelens/sandbox';
-import { runInstall } from '@codelens/setup';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { benchDir, materialize, pool } from './clone';
+import { benchDir, pool } from './clone';
+import { analyzeRepo, installRepo } from './prepare';
 import { BenchmarkFileSchema } from './schema';
 import { proxyOnline, waitForUplink } from './uplink';
 
@@ -72,24 +71,9 @@ async function attempt(repo: (typeof repos)[number]): Promise<Row> {
   const volumeName = `codelens-bench-run-${repo.id.slice(0, 36)}`;
   let volume: string | null = null;
   try {
-    const { src, commitSha } = await materialize(repo);
-    const tree = await loadTree(src);
-    const detected = await detectProject(tree, {
-      source: { type: 'url', repoUrl: repo.repoUrl, commitSha },
-    });
-    const { manifest } = await analyzeProject(tree, detected, {
-      projectDir: src,
-      eslint: false,
-      audit: false,
-    });
-    const install = await runInstall({
-      evaluationId,
-      manifest,
-      projectDir: src,
-      files: new Set(tree.files),
-      config,
-      volumeName,
-    });
+    const project = await analyzeRepo(repo);
+    const { tree, manifest } = project;
+    const install = await installRepo(project, { config, evaluationId, volumeName });
     volume = install.volume;
     if (!install.ok || !install.volume) {
       console.log(`NOIN    ${repo.id.padEnd(46)} install failed (${install.failure?.category})`);
@@ -109,6 +93,7 @@ async function attempt(repo: (typeof repos)[number]): Promise<Row> {
       config,
       volume: install.volume,
       node: install.node,
+      api: false, // Phase 8 has its own benchmark (bench:api)
     });
     const row: Row = {
       id: repo.id,

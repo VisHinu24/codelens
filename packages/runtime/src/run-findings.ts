@@ -21,18 +21,7 @@ export function runFindings(
   const logEvidence = (name: keyof RunLogKeys, needle?: string | null) => {
     const key = keys.logs[name];
     const text = keys.logText[name] ?? '';
-    if (!key || !text.trim()) return resultEvidence();
-    const lines = text.split('\n');
-    let start = Math.max(1, lines.length - 30);
-    let end = lines.length;
-    if (needle) {
-      const i = lines.findIndex((l) => l.includes(needle.slice(0, 120)));
-      if (i >= 0) {
-        start = Math.max(1, i + 1 - 3);
-        end = Math.min(lines.length, i + 1 + 15);
-      }
-    }
-    return fb.log(key, [start, end], lines.slice(start - 1, end).join('\n'));
+    return (key && fb.logExcerpt(key, text, { needle })) || resultEvidence();
   };
 
   const be = result.backend;

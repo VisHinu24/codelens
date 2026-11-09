@@ -1,6 +1,7 @@
 import type { Logger } from '@codelens/server';
 import type { ErrorRequestHandler } from 'express';
 import multer from 'multer';
+import { MAX_ZIP_BYTES } from '@codelens/shared';
 import { ZodError } from 'zod';
 
 export class HttpError extends Error {
@@ -33,7 +34,7 @@ export const errorHandler =
       const tooBig = err.code === 'LIMIT_FILE_SIZE';
       res.status(tooBig ? 413 : 400).json({
         error: tooBig ? 'file_too_large' : 'invalid_upload',
-        message: tooBig ? 'Zip must be 200 MB or smaller' : err.message,
+        message: tooBig ? `Zip must be ${MAX_ZIP_BYTES / 1024 / 1024} MB or smaller` : err.message,
       });
       return;
     }

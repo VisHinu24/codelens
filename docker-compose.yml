@@ -1,4 +1,6 @@
 # Local dev infrastructure. Values come from .env (see .env.example), with matching defaults.
+# Ports are bound to 127.0.0.1: the default passwords (and password-less Redis) must not be
+# reachable from the network.
 name: codelens
 
 services:
@@ -10,7 +12,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-codelens}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-codelens}
       POSTGRES_DB: ${POSTGRES_DB:-codelens}
-    ports: ['5432:5432']
+    ports: ['127.0.0.1:5432:5432']
     volumes: [postgres-data:/var/lib/postgresql/data]
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-codelens}']
@@ -22,7 +24,7 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
     command: ['redis-server', '--appendonly', 'yes']
-    ports: ['6379:6379']
+    ports: ['127.0.0.1:6379:6379']
     volumes: [redis-data:/data]
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
@@ -44,7 +46,7 @@ services:
       - -s3.config=/etc/seaweedfs/s3.json
       - -master.volumeSizeLimitMB=1024
     ports:
-      - '9000:8333' # S3 API
+      - '127.0.0.1:9000:8333' # S3 API
     volumes:
       - s3-data:/data
       - ./infra/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro

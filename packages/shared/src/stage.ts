@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PipelineModule } from './common';
 
 /** Pipeline stages in run order: five sandbox stages, then AI and scoring. */
 export const STAGES = [
@@ -14,6 +15,22 @@ export const STAGES = [
 ] as const;
 export const StageNameSchema = z.enum(STAGES);
 export type StageName = z.infer<typeof StageNameSchema>;
+
+/** Findings modules each stage writes (stages not built yet write none). */
+export const STAGE_MODULES: Readonly<Partial<Record<StageName, readonly PipelineModule[]>>> = {
+  ingest: ['M1'],
+  static_analysis: ['M2'],
+  setup: ['M3'],
+  runtime: ['M3a', 'M4'],
+  api_test: ['M5'],
+};
+
+/** Stages a re-run with new env values reuses; everything from runtime on runs again. */
+export const REUSED_ON_ENV_RERUN = ['ingest', 'static_analysis', 'setup'] as const;
+
+/** The findings modules those reused stages wrote (copied over to the re-run). */
+export const modulesOfStages = (stages: readonly StageName[]): PipelineModule[] =>
+  stages.flatMap((s) => STAGE_MODULES[s] ?? []);
 
 const timing = {
   startedAt: z.iso.datetime(),

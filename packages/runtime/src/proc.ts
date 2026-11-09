@@ -133,6 +133,21 @@ export async function probe(
   return parseLines<ProbeVerdict>(res.stdout).at(-1) ?? { state: 'timeout' };
 }
 
+/**
+ * Starts a process that ended again with the same script. Its old log is kept as `<log>.<n>`,
+ * so a crash stays readable. Returns the new handle (same files).
+ */
+export async function relaunch(sb: Sandbox, p: Launched, n: number): Promise<Launched> {
+  await sb.exec(
+    `cp ${p.log} ${p.log}.${n} 2>/dev/null; cp ${p.shimLog} ${p.shimLog}.${n} 2>/dev/null; true`,
+    { timeoutMs: 30_000 },
+  );
+  const startedAt = Date.now();
+  const res = await sb.exec(`sh /tmp/.codelens-launch-${p.name}.sh`, { timeoutMs: 30_000 });
+  const pid = Number(res.stdout.trim().split('\n').at(-1));
+  return { ...p, pid, startedAt };
+}
+
 /** Waits (inside the sandbox) up to `timeoutMs` for the process to end. Null: still running. */
 export async function waitExit(sb: Sandbox, p: Launched, timeoutMs: number) {
   const secs = Math.max(1, Math.ceil(timeoutMs / 1000));

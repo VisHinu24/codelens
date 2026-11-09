@@ -11,9 +11,11 @@
     "typecheck": "tsc -p . --noEmit"
   },
   "dependencies": {
-    "@codelens/analyzers": "*",
     "@codelens/sandbox": "*",
-    "@codelens/setup": "*",
     "@codelens/shared": "*"
+  },
+  "devDependencies": {
+    "@codelens/analyzers": "*",
+    "@codelens/setup": "*"
   }
 }

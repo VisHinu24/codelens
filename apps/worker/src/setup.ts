@@ -5,42 +5,49 @@
  * A failed install still completes the stage: the report explains why it failed, and
  * later stages fall back to static evidence.
  */
-import { loadTree } from '@codelens/analyzers';
+import type { ProjectTree } from '@codelens/analyzers';
 import { reapSandboxes, type SandboxConfig, type sandboxLimiter } from '@codelens/sandbox';
 import { runInstall, setupFindings } from '@codelens/setup';
-import { ProjectManifestSchema } from '@codelens/shared';
-import type { StageHandler } from './pipeline';
-import { ensureSource } from './source';
+import type { ProjectManifest } from '@codelens/shared';
+import type { StageContext, StageHandler } from './pipeline';
+import { loadProject, withoutLog } from './source';
 
 export const setupVolumeName = (evaluationId: string) => `codelens-${evaluationId}-work`;
 
-export function createSetupStage(opts: {
-  workRoot: string;
+type InstallOptions = {
   sandbox: SandboxConfig;
   /** Caps concurrent sandboxes on this worker. */
   limiter: ReturnType<typeof sandboxLimiter>;
   budgetMs?: number;
-}): StageHandler {
+};
+
+/** Installs the project into this evaluation's volume (used by setup, and by a runtime re-run). */
+export const installProject = (
+  ctx: StageContext,
+  opts: InstallOptions,
+  project: { manifest: ProjectManifest; projectDir: string; tree: ProjectTree },
+) =>
+  opts.limiter(() =>
+    runInstall({
+      evaluationId: ctx.evaluationId,
+      manifest: project.manifest,
+      projectDir: project.projectDir,
+      files: new Set(project.tree.files),
+      config: opts.sandbox,
+      volumeName: setupVolumeName(ctx.evaluationId),
+      budgetMs: opts.budgetMs,
+      log: (msg, data) => ctx.log.info(data ?? {}, msg),
+    }),
+  );
+
+export function createSetupStage(opts: InstallOptions & { workRoot: string }): StageHandler {
   return async (ctx) => {
-    const manifest = ProjectManifestSchema.parse(await ctx.storage.getJson(ctx.keys.manifest));
-    const projectDir = await ensureSource(ctx, opts.workRoot, manifest);
-    const tree = await loadTree(projectDir);
+    const project = await loadProject(ctx, opts.workRoot);
 
     // A retry starts clean: drop anything a previous attempt of this stage left behind.
     await reapSandboxes(opts.sandbox.docker, { evaluationId: ctx.evaluationId });
 
-    const result = await opts.limiter(() =>
-      runInstall({
-        evaluationId: ctx.evaluationId,
-        manifest,
-        projectDir,
-        files: new Set(tree.files),
-        config: opts.sandbox,
-        volumeName: setupVolumeName(ctx.evaluationId),
-        budgetMs: opts.budgetMs,
-        log: (msg, data) => ctx.log.info(data ?? {}, msg),
-      }),
-    );
+    const result = await installProject(ctx, opts, project);
 
     const logKeys = await Promise.all(
       result.attempts.map((a) =>
@@ -53,7 +60,7 @@ export function createSetupStage(opts: {
     // Logs live in their own objects; the summary references them by key.
     const summary = {
       ...result,
-      attempts: result.attempts.map(({ log: _log, ...a }, i) => ({ ...a, logKey: logKeys[i] })),
+      attempts: result.attempts.map((a, i) => ({ ...withoutLog(a), logKey: logKeys[i] })),
     };
     const artefacts: Record<string, string> = {
       result: await ctx.storage.putJson(ctx.keys.setupFile('result.json'), summary),

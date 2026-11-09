@@ -1,5 +1,5 @@
 /** Report findings from an install run (module M3). Every finding cites a stored install log. */
-import { FindingsBuilder, type Finding, type Evidence } from '@codelens/shared';
+import { dirLabel, FindingsBuilder, type Finding, type Evidence } from '@codelens/shared';
 import { FAILURE_TEXT } from './classify';
 import type { SetupResult } from './ladder';
 
@@ -10,15 +10,11 @@ export function setupFindings(
 ): { findings: Finding[]; evidence: Evidence[] } {
   const fb = new FindingsBuilder({ module: 'M3', stage: 'setup' });
 
-  const logEvidence = (attemptIndex: number) => {
-    const a = result.attempts[attemptIndex]!;
-    const lines = a.log.split('\n');
-    const end = lines.length;
-    const start = Math.max(1, end - 25);
-    return fb.log(logKeys[attemptIndex]!, [start, end], lines.slice(start - 1).join('\n'));
-  };
+  const logEvidence = (attemptIndex: number) =>
+    fb.logExcerpt(logKeys[attemptIndex]!, result.attempts[attemptIndex]!.log, { tail: 25 }) ??
+    fb.log(logKeys[attemptIndex]!, [1, 1]);
   const attemptsFor = (dir: string) => result.attempts.filter((a) => a.target === dir);
-  const where = (dir: string) => (dir === '.' ? 'the project root' : dir);
+  const where = dirLabel;
 
   for (const t of result.targets) {
     const tries = attemptsFor(t.dir);

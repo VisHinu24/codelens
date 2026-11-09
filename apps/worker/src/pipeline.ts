@@ -131,7 +131,10 @@ async function stopEarly(deps: PipelineDeps, job: EvaluationJob, reason: string,
 }
 
 export async function processStageJob(deps: PipelineDeps, job: Job<EvaluationJob>) {
-  const data = EvaluationJobSchema.parse(job.data);
+  const parsed = EvaluationJobSchema.safeParse(job.data);
+  // A malformed job (ids end up in folder paths) never gets better on retry.
+  if (!parsed.success) throw new UnrecoverableError(`Invalid job: ${parsed.error.message}`);
+  const data = parsed.data;
   const { evaluationId, stage } = data;
   const log = deps.logger.child({ evaluationId, stage, jobId: job.id });
 
@@ -249,6 +252,9 @@ export async function processStageJob(deps: PipelineDeps, job: Job<EvaluationJob
   else await advance(deps, data, log);
 }
 
+/** Stage jobs one worker process runs at once (sandboxes are capped separately). */
+export const DEFAULT_WORKER_CONCURRENCY = 4;
+
 export function createPipelineWorker(opts: {
   deps: PipelineDeps;
   redisUrl: string;
@@ -261,7 +267,7 @@ export function createPipelineWorker(opts: {
     {
       connection: redisConnection(opts.redisUrl),
       prefix: opts.prefix,
-      concurrency: opts.concurrency ?? 4,
+      concurrency: opts.concurrency ?? DEFAULT_WORKER_CONCURRENCY,
     },
   );
 }

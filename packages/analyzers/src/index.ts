@@ -8,5 +8,12 @@ export { extractZip, safeEntryPath, type ExtractResult } from './ingest/zip';
 
 // Phase 3 (M2): static analysis.
 export { analyzeProject, type StaticOptions, type StaticReport, type StaticResult } from './static';
-export { joinPaths, matchRoute, routeSegments, urlPattern, inferEnvType, redact } from './static';
+export {
+  joinPaths,
+  matchRoute,
+  routeSegments,
+  urlPattern,
+  inferEnvType,
+  maskSecret,
+} from './static';
 export { majorsForRange } from './detect/node-version';

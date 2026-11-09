@@ -122,6 +122,8 @@ export const ModelFieldSchema = z.object({
   required: z.boolean(),
   unique: z.boolean().default(false),
   ref: z.string().optional(),
+  /** Literal `enum` values, when the schema lists them. */
+  enum: z.array(z.string()).optional(),
   validators: z.array(z.string()).default([]),
 });
 
@@ -222,3 +224,7 @@ export const ProjectManifestSchema = z.object({
   pages: z.array(PageSchema),
 });
 export type ProjectManifest = z.infer<typeof ProjectManifestSchema>;
+
+/** Every dependency and devDependency name across the project's package.json files. */
+export const allDependencies = (manifest: Pick<ProjectManifest, 'packages'>) =>
+  new Set(manifest.packages.flatMap((p) => [...p.dependencies, ...p.devDependencies]));

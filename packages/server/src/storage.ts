@@ -72,6 +72,11 @@ export function createStorage(cfg: StorageConfig) {
       return JSON.parse(await res.Body!.transformToString()) as T;
     },
 
+    async getText(key: string): Promise<string> {
+      const res = await client.send(new GetObjectCommand({ Bucket, Key: key }));
+      return res.Body!.transformToString();
+    },
+
     /** Streams a (possibly large) body, e.g. an uploaded zip, using multipart upload. */
     async upload(key: string, body: Readable | Buffer, contentType: string) {
       await new Upload({

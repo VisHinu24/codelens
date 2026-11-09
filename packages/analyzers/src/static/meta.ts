@@ -1,5 +1,5 @@
 /** P1 signals: automated tests present, and how useful the README is for setup. */
-import type { ProjectManifest } from '@codelens/shared';
+import { allDependencies, type ProjectManifest } from '@codelens/shared';
 import type { ProjectTree } from '../tree';
 import { walk, type t } from './ast';
 import type { ModuleIndex } from './modules';
@@ -21,7 +21,7 @@ const TEST_FILE =
   /\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)(__tests__|tests?|cypress\/e2e|e2e)\/.+\.[cm]?[jt]sx?$/;
 
 export function detectTests(index: ModuleIndex, tree: ProjectTree, manifest: ProjectManifest) {
-  const deps = new Set(manifest.packages.flatMap((p) => [...p.dependencies, ...p.devDependencies]));
+  const deps = allDependencies(manifest);
   const testFiles = tree.files.filter(
     (f) => TEST_FILE.test(f) && !/(^|\/)(fixtures?|mocks?)\//.test(f),
   );
