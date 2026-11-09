@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { StageName, StageStatus } from './stage';
+import { EVALUATION_ID } from './queue';
 
 /** V1 accepts public repos from these hosts only. */
 export const ALLOWED_REPO_HOSTS = ['github.com', 'gitlab.com'] as const;
@@ -102,7 +103,7 @@ export const CreateZipEvaluationFieldsSchema = z.strictObject({
 });
 
 export const EvaluationIdParamsSchema = z.strictObject({
-  id: z.string().regex(/^[a-z0-9]{20,32}$/, 'Invalid evaluation id'),
+  id: z.string().regex(EVALUATION_ID, 'Invalid evaluation id'),
 });
 
 export type EvaluationStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';

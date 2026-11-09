@@ -2,7 +2,7 @@ import { analyzeProject, detectProject, inferEnvType, memoryTree } from '@codele
 import type { ProjectManifest } from '@codelens/shared';
 import { describe, expect, it } from 'vitest';
 import { crashLine } from './boot';
-import { buildEnv, redact, synth, toShellEnv } from './env';
+import { buildEnv, redactEnvValues, synth, toShellEnv } from './env';
 import { entryFromScript, harnessRouters, mongoVersionFor, startPlan } from './start';
 
 const envVar = (
@@ -77,7 +77,7 @@ describe('synthesised values', () => {
       source: 'evaluator',
     });
     expect(env.privateKeys).toEqual(['JWT_SECRET']);
-    expect(redact('token=real-secret-123 ok', env.values, env.privateKeys)).toBe(
+    expect(redactEnvValues('token=real-secret-123 ok', env.values, env.privateKeys)).toBe(
       'token=[JWT_SECRET] ok',
     );
   });

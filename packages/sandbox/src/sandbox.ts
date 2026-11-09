@@ -30,6 +30,12 @@ import { parseWatchLog, type WatchEvent } from './watch';
  * Why a sandbox stopped. `limit`: it stopped by itself, almost always a memory or process
  * limit (under gVisor the whole sandbox stops when a limit is hit, not just one process).
  */
+/** Where the project is copied inside the sandbox. */
+export const SANDBOX_SRC = '/work/src';
+
+/** Sandbox path of a project folder (`.` = the project root). */
+export const sandboxCwd = (dir: string) => (dir === '.' ? SANDBOX_SRC : `${SANDBOX_SRC}/${dir}`);
+
 export type KillReason = 'deadline' | 'timeout' | 'disk' | 'limit' | 'destroyed';
 
 export type ExecResult = {
@@ -268,7 +274,7 @@ export class Sandbox {
 
   /** Streams a project folder into /work/src (node_modules and .git are skipped). */
   async copyIn(projectDir: string) {
-    await this.copyDir(projectDir, '/work/src');
+    await this.copyDir(projectDir, SANDBOX_SRC);
   }
 
   /** Streams a local folder into `dest` inside the sandbox (node_modules and .git are skipped). */
@@ -349,7 +355,7 @@ export class Sandbox {
         '-u',
         '1000:1000',
         '-w',
-        opts.cwd ?? '/work/src',
+        opts.cwd ?? SANDBOX_SRC,
         ...env,
         this.names.app,
         ...argv,

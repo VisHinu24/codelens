@@ -1,4 +1,5 @@
 /** Which folders to install, with which package manager, and the ladder of commands for each. */
+import { SANDBOX_SRC } from '@codelens/sandbox';
 import type { PackageManager, ProjectManifest } from '@codelens/shared';
 
 export type InstallTarget = {
@@ -118,7 +119,7 @@ export function stepsFor(target: InstallTarget): Step[] {
 /** Shell command that rewrites public registry hosts in a yarn.lock to the npm proxy. */
 export function yarnLockToProxy(lockfile: string, registry: string) {
   const to = registry.replace(/\/$/, '');
-  const file = `/work/src/${lockfile}`.replace(/'/g, `'\\''`);
+  const file = `${SANDBOX_SRC}/${lockfile}`.replace(/'/g, `'\\''`);
   return `sed -i -E 's#https?://registry\\.(yarnpkg\\.com|npmjs\\.org)#${to}#g' '${file}'`;
 }
 

@@ -69,7 +69,11 @@ export function buildEnv(
 }
 
 /** Replaces evaluator values in text (logs) so they're never stored. */
-export function redact(text: string, values: Record<string, string>, privateKeys: string[]) {
+export function redactEnvValues(
+  text: string,
+  values: Record<string, string>,
+  privateKeys: string[],
+) {
   let out = text;
   for (const k of privateKeys) {
     const v = values[k];

@@ -16,6 +16,8 @@ export const artefactKeys = (orgId: string, evaluationId: string) => {
     reportPdf: `${root}/report.pdf`,
     /** Install/setup outputs (result, evidence). */
     setupFile: (name: string) => `${root}/setup/${name}`,
+    /** API test outputs (per-route results, evidence); traces are `apiTraces`. */
+    apiFile: (name: string) => `${root}/api/${name}`,
     /** Runtime outputs (boot ladder result, evidence). */
     runtimeFile: (name: string) => `${root}/runtime/${name}`,
     /** Static analysis outputs (report, findings, evidence, ...). */

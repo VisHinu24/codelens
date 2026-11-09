@@ -1,6 +1,6 @@
 import type { PipelineModule, SourceRef } from './common';
 import { makeEvidenceId, stableId, type Evidence, type EvidenceId } from './evidence';
-import type { Finding, FindingCategory, Severity } from './finding';
+import { SEVERITIES, type Finding, type FindingCategory, type Severity } from './finding';
 
 const MAX_SNIPPET = 300;
 
@@ -36,6 +36,51 @@ export class FindingsBuilder {
         logKey,
         lines,
         ...(excerpt ? { excerpt: excerpt.slice(0, MAX_SNIPPET * 2) } : {}),
+      });
+    }
+    return id;
+  }
+
+  /**
+   * Cites a stored log: the last `tail` lines, or, when `needle` is found, a few lines around
+   * its first occurrence. Returns null for an empty log.
+   */
+  logExcerpt(
+    logKey: string,
+    text: string,
+    opts: { tail?: number; needle?: string | null } = {},
+  ): EvidenceId | null {
+    if (!text.trim()) return null;
+    const lines = text.split('\n');
+    let start = Math.max(1, lines.length - (opts.tail ?? 30));
+    let end = lines.length;
+    if (opts.needle) {
+      const i = lines.findIndex((l) => l.includes(opts.needle!.slice(0, 120)));
+      if (i >= 0) {
+        start = Math.max(1, i + 1 - 3);
+        end = Math.min(lines.length, i + 1 + 15);
+      }
+    }
+    return this.log(logKey, [start, end], lines.slice(start - 1, end).join('\n'));
+  }
+
+  /** One request in `api-traces.jsonl`. */
+  trace(
+    traceKey: string,
+    traceIndex: number,
+    request: { method: string; path: string; status?: number },
+  ): EvidenceId {
+    const id = makeEvidenceId('api_trace', traceKey, traceIndex);
+    if (!this.evidenceById.has(id)) {
+      this.evidenceById.set(id, {
+        id,
+        kind: 'api_trace',
+        stage: this.opts.stage,
+        traceKey,
+        traceIndex,
+        method: request.method,
+        path: request.path,
+        ...(request.status !== undefined ? { status: request.status } : {}),
       });
     }
     return id;
@@ -87,9 +132,8 @@ export class FindingsBuilder {
   }
 
   get findings(): Finding[] {
-    const order: Severity[] = ['critical', 'high', 'medium', 'low', 'info'];
     return [...this.byId.values()].sort(
-      (a, b) => order.indexOf(a.severity) - order.indexOf(b.severity),
+      (a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity),
     );
   }
 

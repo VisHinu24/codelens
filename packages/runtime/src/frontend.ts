@@ -11,11 +11,11 @@
  *
  * Webpack 4 / react-scripts ≤ 4 on Node 17+ get `--openssl-legacy-provider` (they use MD4).
  */
-import type { Sandbox } from '@codelens/sandbox';
+import { sandboxCwd, type Sandbox } from '@codelens/sandbox';
 import type { ProjectManifest } from '@codelens/shared';
 import { posix } from 'node:path';
 import { categorize, extractCrash, type Crash, type RootCause } from './classify';
-import { PORTS, redact, synth, type EnvEntry, type RunEnv } from './env';
+import { PORTS, redactEnvValues, synth, type EnvEntry, type RunEnv } from './env';
 import { SANDBOX_SHIM_DIR } from './paths';
 import { frontendCodePorts } from './ports';
 import { killGroup, launch, probe, runToEnd, type Launched } from './proc';
@@ -39,7 +39,6 @@ export type FrontendPlan = {
 };
 
 const at = (dir: string, file: string) => (dir === '.' ? file : posix.join(dir, file));
-const cwdOf = (dir: string) => (dir === '.' ? '/work/src' : `/work/src/${dir}`);
 
 const DEV_RUNNER =
   /\b(vite(?!\s+(build|preview))|react-scripts\s+start|craco\s+start|react-app-rewired\s+start|webpack(-dev-server|\s+serve)|webpack\s+.*--serve|parcel(?!\s+build)|rsbuild\s+dev|snowpack\s+dev)\b/;
@@ -176,7 +175,7 @@ export type FrontendResult = {
 const OSSL = /ERR_OSSL_EVP_UNSUPPORTED|digital envelope routines/;
 const OUT_DIRS = ['dist', 'build', 'out', 'www', 'public/build', 'client/dist', 'client/build'];
 
-export async function runFrontend(opts: {
+type FrontendOptions = {
   sandbox: Sandbox;
   plan: FrontendPlan;
   manifest: ProjectManifest;
@@ -186,196 +185,236 @@ export async function runFrontend(opts: {
   devTimeoutMs?: number;
   buildTimeoutMs?: number;
   log?: (msg: string, data?: Record<string, unknown>) => void;
-}): Promise<FrontendResult> {
-  const { plan, sandbox: sb } = opts;
-  const clean = (t: string) => redact(t, opts.env.values, opts.env.privateKeys);
+};
+
+/** What every frontend step shares: where it runs, its env and ports, and the result so far. */
+type FrontendRun = {
+  sb: Sandbox;
+  plan: FrontendPlan;
+  opts: FrontendOptions;
+  clean: (t: string) => string;
+  cwd: string;
+  port: number;
+  backendPort: number;
+  env: Record<string, string>;
+  ignore: number[];
+  fallback: number[];
+  /** Set once a run failed with the OpenSSL 3 error: later runs add the legacy provider. */
+  legacy: boolean;
+  result: FrontendResult;
+};
+
+const legacyFlags = (run: FrontendRun) => (run.legacy ? ['--openssl-legacy-provider'] : []);
+const legacyNote = (run: FrontendRun) =>
+  run.legacy ? '  # NODE_OPTIONS=--openssl-legacy-provider' : '';
+const servesHtml = (v: { state: string; html?: boolean; status?: number | null }) =>
+  v.state === 'up' && !!v.html && (v.status ?? 500) < 400;
+
+/** Single package: Express may already serve the built frontend. */
+function backendServesFrontend(run: FrontendRun): boolean {
+  const backend = run.opts.backend;
+  if (!run.plan.sameAsBackend || !backend?.html) return false;
+  run.result.mode = 'backend';
+  run.result.port = backend.port;
+  run.result.startupMs = backend.startupMs;
+  run.result.attempts.push({
+    kind: 'backend',
+    command: `GET / on the backend (port ${backend.port})`,
+    outcome: 'html',
+    port: backend.port,
+    durationMs: 0,
+    log: '',
+  });
+  return true;
+}
+
+/** The dev server (retried once with the OpenSSL legacy provider when that's the error). */
+async function tryDevServer(run: FrontendRun): Promise<boolean> {
+  const { sb, plan } = run;
+  if (!plan.dev) return false;
+  for (let round = 0; round < 2; round++) {
+    const p = await launch(sb, {
+      name: `frontend-dev-${round}`,
+      cwd: run.cwd,
+      command: plan.dev.command,
+      mode: 'frontend',
+      env: run.env,
+      nodeFlags: legacyFlags(run),
+    });
+    run.opts.log?.('frontend dev server started', {
+      command: plan.dev.command,
+      legacy: run.legacy,
+    });
+    const v = await probe(sb, p, {
+      timeoutMs: run.opts.devTimeoutMs ?? 120_000,
+      html: true,
+      ports: plan.ports.filter((x) => !run.ignore.includes(x)),
+      ignore: run.ignore,
+      fallback: run.fallback,
+    });
+    const log = run.clean(await sb.readFile(p.log, 200_000));
+    const ok = servesHtml(v);
+    run.result.attempts.push({
+      kind: 'dev',
+      command: plan.dev.command + legacyNote(run),
+      outcome: ok ? 'html' : v.state === 'up' ? 'not_html' : v.state,
+      port: v.port,
+      portSource: v.source,
+      httpStatus: v.status ?? null,
+      exitCode: v.code ?? null,
+      durationMs: Date.now() - p.startedAt,
+      log,
+    });
+    if (ok && v.port) {
+      run.result.mode = 'dev';
+      run.result.port = v.port;
+      run.result.startupMs = Date.now() - p.startedAt;
+      run.result.running = { ...p, port: v.port };
+      return true;
+    }
+    await killGroup(sb, p);
+    if (run.legacy || !OSSL.test(log)) return false;
+    run.legacy = true;
+  }
+  return false;
+}
+
+/** The production build (retried once with the OpenSSL legacy provider). True when it built. */
+async function buildFrontend(run: FrontendRun): Promise<boolean> {
+  const { sb, plan } = run;
+  if (!plan.build) return false;
+  for (let round = 0; round < 2; round++) {
+    const built = await runToEnd(sb, {
+      name: `frontend-build-${round}`,
+      cwd: run.cwd,
+      command: plan.build.command,
+      mode: 'frontend',
+      env: { ...run.env, NODE_ENV: 'production' },
+      nodeFlags: legacyFlags(run),
+      timeoutMs: run.opts.buildTimeoutMs ?? 300_000,
+    });
+    const log = run.clean(built.log);
+    run.result.attempts.push({
+      kind: 'build',
+      command: plan.build.command + legacyNote(run),
+      outcome: built.code === 0 ? 'built' : 'build_failed',
+      exitCode: built.code,
+      durationMs: built.durationMs,
+      log,
+    });
+    if (built.code === 0) return true;
+    if (run.legacy || !OSSL.test(log)) return false;
+    run.legacy = true;
+  }
+  return false;
+}
+
+/** Single package: Express serves the build now that it exists. */
+async function backendServesBuild(run: FrontendRun): Promise<boolean> {
+  const backend = run.opts.backend;
+  if (!run.plan.sameAsBackend || !backend?.running) return false;
+  const t = Date.now();
+  const v = await probe(
+    run.sb,
+    { ...backend.running },
+    { timeoutMs: 10_000, ports: [backend.port], only: true, html: true },
+  );
+  if (!servesHtml(v)) return false;
+  run.result.attempts.push({
+    kind: 'backend',
+    command: `GET / on the backend (port ${backend.port}) after the build`,
+    outcome: 'html',
+    port: backend.port,
+    httpStatus: v.status ?? null,
+    durationMs: Date.now() - t,
+    log: '',
+  });
+  run.result.mode = 'backend';
+  run.result.port = backend.port;
+  return true;
+}
+
+/** Serves the build output folder with the static server (proxying API calls to the backend). */
+async function serveBuild(run: FrontendRun): Promise<boolean> {
+  const { sb, cwd, port } = run;
+  const found = await sb.exec(
+    `cd ${cwd} && for d in ${OUT_DIRS.join(' ')}; do [ -f "$d/index.html" ] && { echo "$d"; break; }; done; true`,
+    { timeoutMs: 30_000 },
+  );
+  const outDir = found.stdout.trim().split('\n')[0];
+  if (!outDir) return false;
+  const command = `node ${SANDBOX_SHIM_DIR}/static-server.cjs`;
+  const p = await launch(sb, {
+    name: 'frontend-static',
+    cwd,
+    command,
+    mode: 'none',
+    env: {
+      CODELENS_STATIC_DIR: `${cwd}/${outDir}`,
+      CODELENS_STATIC_PORT: String(port),
+      CODELENS_BACKEND_PORT: String(run.backendPort),
+    },
+  });
+  const v = await probe(sb, p, {
+    timeoutMs: 20_000,
+    html: true,
+    ports: [port],
+    ignore: run.ignore,
+    fallback: [port],
+  });
+  const ok = servesHtml(v);
+  run.result.attempts.push({
+    kind: 'static',
+    command: `${command}  # serving ${run.plan.dir === '.' ? '' : run.plan.dir + '/'}${outDir}`,
+    outcome: ok ? 'html' : v.state === 'up' ? 'not_html' : v.state,
+    port: v.port,
+    httpStatus: v.status ?? null,
+    durationMs: Date.now() - p.startedAt,
+    log: run.clean(await sb.readFile(p.log, 50_000)),
+  });
+  if (ok && v.port) {
+    run.result.mode = 'static';
+    run.result.port = v.port;
+    run.result.startupMs = Date.now() - p.startedAt;
+    run.result.running = { ...p, port: v.port };
+    return true;
+  }
+  await killGroup(sb, p);
+  return false;
+}
+
+/**
+ * Starts the frontend; the first way that serves HTML wins: the backend already serves it, the
+ * dev server, or a production build (served by the backend, else by the static server).
+ */
+export async function runFrontend(opts: FrontendOptions): Promise<FrontendResult> {
+  const { plan } = opts;
   const backendPort = opts.backend?.port ?? PORTS.backend;
   const port = backendPort === PORTS.frontend ? PORTS.frontend + 1 : PORTS.frontend;
   const fenv = frontendEnv(opts.manifest, { seed: opts.seed, port, backendPort });
-  const result: FrontendResult = {
-    dir: plan.dir,
-    tool: plan.tool,
-    mode: null,
-    attempts: [],
-    env: fenv.entries,
-  };
   const ignore = [backendPort, PORTS.mock, PORTS.harness];
-  const fallback = [...new Set([port, ...plan.ports, 5173, 3000, 3001, 8080, 4200, 1234])].filter(
-    (p) => !ignore.includes(p),
-  );
-  const cwd = cwdOf(plan.dir);
+  const run: FrontendRun = {
+    sb: opts.sandbox,
+    plan,
+    opts,
+    clean: (t) => redactEnvValues(t, opts.env.values, opts.env.privateKeys),
+    cwd: sandboxCwd(plan.dir),
+    port,
+    backendPort,
+    env: fenv.values,
+    ignore,
+    fallback: [...new Set([port, ...plan.ports, 5173, 3000, 3001, 8080, 4200, 1234])].filter(
+      (p) => !ignore.includes(p),
+    ),
+    legacy: plan.legacyOpenssl,
+    result: { dir: plan.dir, tool: plan.tool, mode: null, attempts: [], env: fenv.entries },
+  };
 
-  // 1. Single package: Express may already serve the built frontend.
-  if (plan.sameAsBackend && opts.backend?.html) {
-    result.mode = 'backend';
-    result.port = opts.backend.port;
-    result.startupMs = opts.backend.startupMs;
-    result.attempts.push({
-      kind: 'backend',
-      command: `GET / on the backend (port ${opts.backend.port})`,
-      outcome: 'html',
-      port: opts.backend.port,
-      durationMs: 0,
-      log: '',
-    });
-    return result;
-  }
+  if (backendServesFrontend(run) || (await tryDevServer(run))) return run.result;
+  if ((await buildFrontend(run)) && ((await backendServesBuild(run)) || (await serveBuild(run))))
+    return run.result;
 
-  let legacy = plan.legacyOpenssl;
-  const flags = () => (legacy ? ['--openssl-legacy-provider'] : []);
-
-  // 2. Dev server.
-  if (plan.dev) {
-    for (let round = 0; round < 2; round++) {
-      const p = await launch(sb, {
-        name: `frontend-dev-${round}`,
-        cwd,
-        command: plan.dev.command,
-        mode: 'frontend',
-        env: fenv.values,
-        nodeFlags: flags(),
-      });
-      opts.log?.('frontend dev server started', { command: plan.dev.command, legacy });
-      const v = await probe(sb, p, {
-        timeoutMs: opts.devTimeoutMs ?? 120_000,
-        html: true,
-        ports: plan.ports.filter((x) => !ignore.includes(x)),
-        ignore,
-        fallback,
-      });
-      const log = clean(await sb.readFile(p.log, 200_000));
-      const ok = v.state === 'up' && v.html && (v.status ?? 500) < 400;
-      result.attempts.push({
-        kind: 'dev',
-        command: plan.dev.command + (legacy ? '  # NODE_OPTIONS=--openssl-legacy-provider' : ''),
-        outcome: ok ? 'html' : v.state === 'up' ? 'not_html' : v.state,
-        port: v.port,
-        portSource: v.source,
-        httpStatus: v.status ?? null,
-        exitCode: v.code ?? null,
-        durationMs: Date.now() - p.startedAt,
-        log,
-      });
-      if (ok && v.port) {
-        result.mode = 'dev';
-        result.port = v.port;
-        result.startupMs = Date.now() - p.startedAt;
-        result.running = { ...p, port: v.port };
-        return result;
-      }
-      await killGroup(sb, p);
-      if (!legacy && OSSL.test(log)) {
-        legacy = true;
-        continue;
-      }
-      break;
-    }
-  }
-
-  // 3. Build, then serve the output.
-  if (plan.build) {
-    let built: Awaited<ReturnType<typeof runToEnd>> | null = null;
-    for (let round = 0; round < 2; round++) {
-      built = await runToEnd(sb, {
-        name: `frontend-build-${round}`,
-        cwd,
-        command: plan.build.command,
-        mode: 'frontend',
-        env: { ...fenv.values, NODE_ENV: 'production' },
-        nodeFlags: flags(),
-        timeoutMs: opts.buildTimeoutMs ?? 300_000,
-      });
-      const log = clean(built.log);
-      result.attempts.push({
-        kind: 'build',
-        command: plan.build.command + (legacy ? '  # NODE_OPTIONS=--openssl-legacy-provider' : ''),
-        outcome: built.code === 0 ? 'built' : 'build_failed',
-        exitCode: built.code,
-        durationMs: built.durationMs,
-        log,
-      });
-      if (built.code !== 0 && !legacy && OSSL.test(log)) {
-        legacy = true;
-        continue;
-      }
-      break;
-    }
-    // Single package: Express serves the build now that it exists.
-    if (built?.code === 0 && plan.sameAsBackend && opts.backend?.running) {
-      const t = Date.now();
-      const v = await probe(
-        sb,
-        { ...opts.backend.running },
-        {
-          timeoutMs: 10_000,
-          ports: [opts.backend.port],
-          only: true,
-          html: true,
-        },
-      );
-      if (v.state === 'up' && v.html && (v.status ?? 500) < 400) {
-        result.attempts.push({
-          kind: 'backend',
-          command: `GET / on the backend (port ${opts.backend.port}) after the build`,
-          outcome: 'html',
-          port: opts.backend.port,
-          httpStatus: v.status ?? null,
-          durationMs: Date.now() - t,
-          log: '',
-        });
-        result.mode = 'backend';
-        result.port = opts.backend.port;
-        return result;
-      }
-    }
-    if (built?.code === 0) {
-      const found = await sb.exec(
-        `cd ${cwd} && for d in ${OUT_DIRS.join(' ')}; do [ -f "$d/index.html" ] && { echo "$d"; break; }; done; true`,
-        { timeoutMs: 30_000 },
-      );
-      const outDir = found.stdout.trim().split('\n')[0];
-      if (outDir) {
-        const command = `node ${SANDBOX_SHIM_DIR}/static-server.cjs`;
-        const p = await launch(sb, {
-          name: 'frontend-static',
-          cwd,
-          command,
-          mode: 'none',
-          env: {
-            CODELENS_STATIC_DIR: `${cwd}/${outDir}`,
-            CODELENS_STATIC_PORT: String(port),
-            CODELENS_BACKEND_PORT: String(backendPort),
-          },
-        });
-        const v = await probe(sb, p, {
-          timeoutMs: 20_000,
-          html: true,
-          ports: [port],
-          ignore,
-          fallback: [port],
-        });
-        const ok = v.state === 'up' && v.html && (v.status ?? 500) < 400;
-        result.attempts.push({
-          kind: 'static',
-          command: `${command}  # serving ${plan.dir === '.' ? '' : plan.dir + '/'}${outDir}`,
-          outcome: ok ? 'html' : v.state === 'up' ? 'not_html' : v.state,
-          port: v.port,
-          httpStatus: v.status ?? null,
-          durationMs: Date.now() - p.startedAt,
-          log: clean(await sb.readFile(p.log, 50_000)),
-        });
-        if (ok && v.port) {
-          result.mode = 'static';
-          result.port = v.port;
-          result.startupMs = Date.now() - p.startedAt;
-          result.running = { ...p, port: v.port };
-          return result;
-        }
-        await killGroup(sb, p);
-      }
-    }
-  }
-
+  const result = run.result;
   result.cause = frontendCause(result);
   const failing = [...result.attempts].reverse().find((a) => a.log.trim());
   result.crash = failing ? extractCrash(failing.log) : null;
@@ -398,7 +437,8 @@ function frontendCause(r: FrontendResult): RootCause {
     return {
       part: 'frontend',
       category: 'frontend_no_html',
-      detail: 'The build finished but produced no index.html (looked in dist/, build/, out/, public/…).',
+      detail:
+        'The build finished but produced no index.html (looked in dist/, build/, out/, public/…).',
     };
   // No dev server: blame the static server if it ran, else the build.
   const source = build?.outcome === 'build_failed' ? build : (dev ?? statics.at(-1) ?? build!);

@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+/** The key once published in .env.example: public, so never accepted. */
+const PUBLISHED_EXAMPLE_KEY = 'z6x+8kbf7PMA1zbBFO5t12ovJRqwQshbLLL3eIZLemA=';
+
 /** Server-side config shared by the API and worker. Parse `process.env` with it at startup. */
 export const ServerEnvSchema = z.object({
   DATABASE_URL: z.string().startsWith('postgresql://'),
@@ -17,10 +20,17 @@ export const ServerEnvSchema = z.object({
    * Encrypts evaluator-supplied .env values at rest (32 bytes, base64). Without it, the API
    * refuses env values. Generate one with `openssl rand -base64 32`.
    */
-  ENV_ENCRYPTION_KEY: z
-    .string()
-    .refine((v) => Buffer.from(v, 'base64').length === 32, 'Must be 32 bytes, base64-encoded')
-    .optional(),
+  ENV_ENCRYPTION_KEY: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z
+      .string()
+      .refine((v) => Buffer.from(v, 'base64').length === 32, 'Must be 32 bytes, base64-encoded')
+      .refine(
+        (v) => v !== PUBLISHED_EXAMPLE_KEY,
+        'This key was published in .env.example; generate your own',
+      )
+      .optional(),
+  ),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 export type ServerEnv = z.infer<typeof ServerEnvSchema>;

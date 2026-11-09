@@ -7,7 +7,7 @@ import { loadTree, memoryTree } from '../tree';
 import { parseCode } from './ast';
 import { inferEnvType } from './env';
 import { findClones, normalisedTokens } from './metrics';
-import { analyzeProject, joinPaths, matchRoute, redact, urlPattern } from './index';
+import { analyzeProject, joinPaths, matchRoute, maskSecret, urlPattern } from './index';
 
 const files: Record<string, string> = {
   'README.md': '# Shop\n\n## Setup\n\nnpm install\nnpm start\n\nSet JWT_SECRET in .env\n',
@@ -303,12 +303,12 @@ describe('helpers', () => {
     expect(matchRoute('DELETE', '/api/products', false, routes)).toBeNull();
   });
 
-  it('inferEnvType and redact', () => {
+  it('inferEnvType and maskSecret', () => {
     expect(inferEnvType('MONGODB_URI')).toBe('mongo_uri');
     expect(inferEnvType('STRIPE_SECRET_KEY')).toBe('secret');
     expect(inferEnvType('CLIENT_URL')).toBe('url');
     expect(inferEnvType('BCRYPT_ROUNDS')).toBe('number');
-    expect(redact('sk_live_abcdefghijklmnop')).toBe('sk_l…(24 chars)');
+    expect(maskSecret('sk_live_abcdefghijklmnop')).toBe('sk_l…(24 chars)');
   });
 
   it('finds copy-pasted code even when names differ', () => {

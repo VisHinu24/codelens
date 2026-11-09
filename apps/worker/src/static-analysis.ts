@@ -3,10 +3,9 @@
  * (no code is executed), then saves the enriched manifest, the static report and
  * the findings. Findings also go to Postgres for the report.
  */
-import { analyzeProject, loadTree } from '@codelens/analyzers';
-import { ProjectManifestSchema } from '@codelens/shared';
+import { analyzeProject } from '@codelens/analyzers';
 import type { StageHandler } from './pipeline';
-import { ensureSource } from './source';
+import { loadProject } from './source';
 
 export function createStaticAnalysisStage(opts: {
   workRoot: string;
@@ -15,9 +14,7 @@ export function createStaticAnalysisStage(opts: {
   eslint?: boolean;
 }): StageHandler {
   return async (ctx) => {
-    const manifest = ProjectManifestSchema.parse(await ctx.storage.getJson(ctx.keys.manifest));
-    const projectDir = await ensureSource(ctx, opts.workRoot, manifest);
-    const tree = await loadTree(projectDir);
+    const { manifest, projectDir, tree } = await loadProject(ctx, opts.workRoot);
 
     const res = await analyzeProject(tree, manifest, {
       projectDir,

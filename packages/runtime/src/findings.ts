@@ -3,7 +3,7 @@
  * Mocked third-party services are listed but not penalised (PRD M3a rules); missing or
  * undocumented env vars are reported by static analysis (Engineering), not here.
  */
-import { FindingsBuilder, type Evidence, type Finding } from '@codelens/shared';
+import { dirLabel, FindingsBuilder, type Evidence, type Finding } from '@codelens/shared';
 import type { BootResult } from './boot';
 
 export function bootFindings(
@@ -15,16 +15,10 @@ export function bootFindings(
   const logEvidence = (tier: number) => {
     const attempt = result.attempts.find((a) => a.tier === tier);
     const key = keys.logs[tier];
-    if (!attempt || !key || !attempt.log.trim()) return resultEvidence();
-    const lines = attempt.log.split('\n');
-    const end = lines.length;
-    const start = Math.max(1, end - 30);
-    return fb.log(key, [start, end], lines.slice(start - 1).join('\n'));
+    return (attempt && key && fb.logExcerpt(key, attempt.log)) || resultEvidence();
   };
   const plan = result.plan;
-  const how = plan
-    ? `\`${plan.command}\` in ${plan.dir === '.' ? 'the project root' : plan.dir}`
-    : '';
+  const how = plan ? `\`${plan.command}\` in ${dirLabel(plan.dir)}` : '';
   const up = result.attempts.find((a) => a.outcome === 'up');
 
   switch (result.tier) {

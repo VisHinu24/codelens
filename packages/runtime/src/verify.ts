@@ -10,10 +10,10 @@
  *
  * Every log is kept (evaluator values redacted). The servers are left running for later stages.
  */
-import type { Sandbox } from '@codelens/sandbox';
+import { sandboxCwd, type Sandbox } from '@codelens/sandbox';
 import type { ProjectManifest } from '@codelens/shared';
 import { posix } from 'node:path';
-import { prepareSandbox, runBootLadder, type BootResult } from './boot';
+import { prepareSandbox, runBootLadder, type BootAttempt, type BootResult } from './boot';
 import {
   categorize,
   classify,
@@ -24,12 +24,12 @@ import {
   type RootCause,
   type RunStatus,
 } from './classify';
-import { redact, synth, type RunEnv } from './env';
+import { redactEnvValues, synth, type RunEnv } from './env';
 import { frontendPlan, runFrontend, type FrontendResult } from './frontend';
 import { backendCodePorts } from './ports';
 import { exitCode, probe, runToEnd, type Launched } from './proc';
 import { runSeed, seedPlan, type SeedResult } from './seed';
-import { startPlan, type ReadFile } from './start';
+import { startPlan, type ReadFile, type StartPlan } from './start';
 
 export type PrebuildResult = {
   why: string;
@@ -103,7 +103,7 @@ async function checkHealth(
   };
 }
 
-export async function runVerification(opts: {
+type VerifyOptions = {
   sandbox: Sandbox;
   manifest: ProjectManifest;
   read: ReadFile;
@@ -118,86 +118,71 @@ export async function runVerification(opts: {
   healthWindowMs?: number;
   frontendTimeoutMs?: number;
   log?: (msg: string, data?: Record<string, unknown>) => void;
-}): Promise<RunResult> {
-  const t0 = Date.now();
-  const sb = opts.sandbox;
-  const { manifest, read } = opts;
-  const timeout = opts.tierTimeoutMs ?? 45_000;
-  const windowMs = opts.healthWindowMs ?? 60_000;
-  const clean = (t: string) => redact(t, opts.env.values, opts.env.privateKeys);
+};
+type Clean = (t: string) => string;
 
-  await prepareSandbox(sb, opts.env, opts.seed, timeout + 15_000);
-
-  // 1. Backend: build first when the entry is a build output that doesn't exist yet.
-  let prebuild: PrebuildResult | null = null;
-  const plan = manifest.backend ? await startPlan(manifest, read) : null;
-  if (plan && !('error' in plan) && (await read(plan.entry)) === null) {
-    let scripts: Record<string, string> = {};
-    try {
-      scripts =
-        (
-          JSON.parse((await read(at(plan.dir, 'package.json'))) ?? '{}') as {
-            scripts?: Record<string, string>;
-          }
-        ).scripts ?? {};
-    } catch {
-      // none
-    }
-    if (scripts.build) {
-      const r = await runToEnd(sb, {
-        name: 'backend-build',
-        cwd: plan.dir === '.' ? '/work/src' : `/work/src/${plan.dir}`,
-        command: 'npm run build',
-        mode: 'frontend',
-        timeoutMs: 300_000,
-      });
-      prebuild = {
-        why: `${plan.entry} is not in the repository; it is built by the \`build\` script.`,
-        command: 'npm run build',
-        exitCode: r.code,
-        timedOut: r.timedOut,
-        durationMs: r.durationMs,
-        log: clean(r.log),
-      };
-      opts.log?.('backend build finished', { code: r.code });
-    }
+/** Builds the backend first when its entry is a build output that isn't in the repository. */
+async function prebuildBackend(
+  opts: VerifyOptions,
+  plan: StartPlan,
+  clean: Clean,
+): Promise<PrebuildResult | null> {
+  if ((await opts.read(plan.entry)) !== null) return null;
+  let scripts: Record<string, string> = {};
+  try {
+    scripts =
+      (
+        JSON.parse((await opts.read(at(plan.dir, 'package.json'))) ?? '{}') as {
+          scripts?: Record<string, string>;
+        }
+      ).scripts ?? {};
+  } catch {
+    // none
   }
-  const codePorts =
-    plan && !('error' in plan)
-      ? await backendCodePorts(manifest, read, opts.files, plan.entry)
-      : [];
-  const boot = await runBootLadder({
+  if (!scripts.build) return null;
+  const r = await runToEnd(opts.sandbox, {
+    name: 'backend-build',
+    cwd: sandboxCwd(plan.dir),
+    command: 'npm run build',
+    mode: 'frontend',
+    timeoutMs: 300_000,
+  });
+  opts.log?.('backend build finished', { code: r.code });
+  return {
+    why: `${plan.entry} is not in the repository; it is built by the \`build\` script.`,
+    command: 'npm run build',
+    exitCode: r.code,
+    timedOut: r.timedOut,
+    durationMs: r.durationMs,
+    log: clean(r.log),
+  };
+}
+
+/** Seeds a few documents per model into the database the backend actually uses. */
+async function seedData(opts: VerifyOptions, boot: BootResult, clean: Clean) {
+  const { sandbox: sb, manifest } = opts;
+  if (!manifest.backend || manifest.backend.mongo === 'none' || !opts.mongoVersion || !sb.running)
+    return null;
+  const to = boot.mongo.redirects[0]?.to ?? synth.MONGO_URL;
+  return runSeed({
     sandbox: sb,
     manifest,
-    read,
-    env: opts.env,
-    seed: opts.seed,
-    mongoVersion: opts.mongoVersion,
-    tierTimeoutMs: timeout,
-    codePorts,
-    prepared: true,
+    plan: await seedPlan(manifest, opts.read),
+    start: boot.plan,
+    database: to.replace(/^.*\//, '') || 'codelens',
+    clean,
     log: opts.log,
   });
-  const up = boot.attempts.find((a) => a.outcome === 'up');
+}
 
-  // 2. Seed data.
-  let seed: SeedResult | null = null;
-  if (manifest.backend && manifest.backend.mongo !== 'none' && opts.mongoVersion && sb.running) {
-    const to = boot.mongo.redirects[0]?.to ?? synth.MONGO_URL;
-    seed = await runSeed({
-      sandbox: sb,
-      manifest,
-      plan: await seedPlan(manifest, read),
-      start: boot.plan,
-      database: to.replace(/^.*\//, '') || 'codelens',
-      clean,
-      log: opts.log,
-    });
-  }
-
-  // 3. Frontend.
-  let frontend: RunResult['frontend'] = null;
-  const fplan = sb.running ? await frontendPlan(manifest, read, opts.nodeVersion) : null;
+/** Starts the frontend next to the running backend. */
+async function startFrontend(
+  opts: VerifyOptions,
+  boot: BootResult,
+  up: BootAttempt | undefined,
+): Promise<RunResult['frontend']> {
+  const { sandbox: sb, manifest } = opts;
+  const fplan = sb.running ? await frontendPlan(manifest, opts.read, opts.nodeVersion) : null;
   if (fplan) {
     const fr = await runFrontend({
       sandbox: sb,
@@ -211,24 +196,32 @@ export async function runVerification(opts: {
       devTimeoutMs: opts.frontendTimeoutMs,
       log: opts.log,
     });
-    frontend = { ...fr, health: null };
-  } else if (manifest.frontend) {
-    frontend = {
-      dir: manifest.frontend.dir,
-      tool: manifest.frontend.tool,
-      mode: null,
-      attempts: [],
-      env: [],
-      cause: {
-        part: 'frontend',
-        category: 'sandbox_limit',
-        detail: 'The sandbox stopped before the frontend could start.',
-      },
-      health: null,
-    };
+    return { ...fr, health: null };
   }
+  if (!manifest.frontend) return null;
+  return {
+    dir: manifest.frontend.dir,
+    tool: manifest.frontend.tool,
+    mode: null,
+    attempts: [],
+    env: [],
+    cause: {
+      part: 'frontend',
+      category: 'sandbox_limit',
+      detail: 'The sandbox stopped before the frontend could start.',
+    },
+    health: null,
+  };
+}
 
-  // 4. Health: both still up (and answering) 60 s after they started.
+/** Both parts still up (and answering) `windowMs` after they started. Sets frontend.health. */
+async function checkParts(
+  sb: Sandbox,
+  boot: BootResult,
+  frontend: RunResult['frontend'],
+  windowMs: number,
+  clean: Clean,
+): Promise<PartHealth | null> {
   let backendHealth: PartHealth | null = null;
   if (boot.running && sb.running) {
     backendHealth = await checkHealth(sb, boot.running, { windowMs, html: false });
@@ -244,69 +237,132 @@ export async function runVerification(opts: {
       if (frontend.health.crash) frontend.health.crash = scrub(frontend.health.crash, clean);
     }
   }
+  return backendHealth;
+}
 
-  // 5. Classify.
-  const hasFrontend = !!manifest.frontend;
-  const status = classify({
-    backendTier: manifest.backend ? boot.tier : null,
-    backendHealthy: !!backendHealth?.ok,
-    hasFrontend,
-    frontendHealthy: !!frontend?.health?.ok,
-  });
-  const causes: RootCause[] = [];
+/** Why the backend failed (if it did). */
+function backendCause(
+  hasBackend: boolean,
+  boot: BootResult,
+  prebuild: PrebuildResult | null,
+  health: PartHealth | null,
+  killed: boolean,
+): { cause: RootCause | null; crash: Crash | null } {
   const first = boot.attempts[0];
-  let crash: Crash | null = first ? extractCrash(first.log) : null;
-  if (!manifest.backend) {
-    causes.push({
-      part: 'backend',
-      category: 'no_backend',
-      detail: 'No backend was found in the project.',
-    });
-  } else if (boot.tier === 4 || !backendHealth) {
-    if (!first) {
-      causes.push({ part: 'backend', category: 'no_entry', detail: boot.reason ?? 'Not started.' });
-    } else {
-      const source = prebuild && prebuild.exitCode !== 0 ? prebuild.log : first.log;
-      causes.push({
+  const crash: Crash | null = first ? extractCrash(first.log) : null;
+  if (!hasBackend)
+    return {
+      cause: {
         part: 'backend',
-        ...categorize(source, {
-          outcome: first.outcome,
-          exitCode: first.exitCode,
-          killed: !sb.running,
-        }),
-      });
-    }
-  } else if (!backendHealth.ok) {
-    crash = backendHealth.crash ?? crash;
-    causes.push({
-      part: 'backend',
-      category: backendHealth.alive ? 'stopped_answering' : 'crashed_after_start',
-      detail: backendHealth.alive
-        ? `Port ${boot.running?.port} stopped answering.`
-        : (backendHealth.crash?.message ?? `Exited with code ${backendHealth.exitCode ?? '?'}.`),
-    });
-  } else if (boot.tier === 3) {
+        category: 'no_backend',
+        detail: 'No backend was found in the project.',
+      },
+      crash,
+    };
+  if (boot.tier === 4 || !health) {
+    if (!first)
+      return {
+        cause: { part: 'backend', category: 'no_entry', detail: boot.reason ?? 'Not started.' },
+        crash,
+      };
+    const source = prebuild && prebuild.exitCode !== 0 ? prebuild.log : first.log;
+    return {
+      cause: {
+        part: 'backend',
+        ...categorize(source, { outcome: first.outcome, exitCode: first.exitCode, killed }),
+      },
+      crash,
+    };
+  }
+  if (!health.ok)
+    return {
+      cause: {
+        part: 'backend',
+        category: health.alive ? 'stopped_answering' : 'crashed_after_start',
+        detail: health.alive
+          ? `Port ${boot.running?.port} stopped answering.`
+          : (health.crash?.message ?? `Exited with code ${health.exitCode ?? '?'}.`),
+      },
+      crash: health.crash ?? crash,
+    };
+  if (boot.tier === 3) {
     const c = first
       ? categorize(first.log, { outcome: first.outcome, exitCode: first.exitCode })
       : null;
-    causes.push({
-      part: 'backend',
-      category: c?.category ?? 'harness_only',
-      detail: `Only ran in the CodeLens harness. ${c?.detail ?? ''}`.trim(),
-    });
+    return {
+      cause: {
+        part: 'backend',
+        category: c?.category ?? 'harness_only',
+        detail: `Only ran in the CodeLens harness. ${c?.detail ?? ''}`.trim(),
+      },
+      crash,
+    };
   }
-  if (frontend && !frontend.health?.ok) {
-    if (frontend.cause) causes.push(frontend.cause);
-    else if (frontend.health)
-      causes.push({
-        part: 'frontend',
-        category: frontend.health.alive ? 'stopped_answering' : 'crashed_after_start',
-        detail: frontend.health.alive
-          ? `Port ${frontend.port} stopped serving HTML.`
-          : (frontend.health.crash?.message ??
-            `Exited with code ${frontend.health.exitCode ?? '?'}.`),
-      });
-  }
+  return { cause: null, crash };
+}
+
+/** Why the frontend failed (if it did). */
+function frontendCauseOf(frontend: RunResult['frontend']): RootCause | null {
+  if (!frontend || frontend.health?.ok) return null;
+  if (frontend.cause) return frontend.cause;
+  if (!frontend.health) return null;
+  return {
+    part: 'frontend',
+    category: frontend.health.alive ? 'stopped_answering' : 'crashed_after_start',
+    detail: frontend.health.alive
+      ? `Port ${frontend.port} stopped serving HTML.`
+      : (frontend.health.crash?.message ?? `Exited with code ${frontend.health.exitCode ?? '?'}.`),
+  };
+}
+
+/**
+ * M4 in one sandbox: build the backend if needed, boot it (fallback ladder), seed data, start
+ * the frontend, check both stay up for the health window, and classify the run.
+ */
+export async function runVerification(opts: VerifyOptions): Promise<RunResult> {
+  const t0 = Date.now();
+  const sb = opts.sandbox;
+  const { manifest, read } = opts;
+  const timeout = opts.tierTimeoutMs ?? 45_000;
+  const clean: Clean = (t) => redactEnvValues(t, opts.env.values, opts.env.privateKeys);
+
+  await prepareSandbox(sb, opts.env, opts.seed, timeout + 15_000);
+
+  // 1. Backend (built first when needed).
+  const plan = manifest.backend ? await startPlan(manifest, read) : null;
+  const startable = plan && !('error' in plan) ? plan : null;
+  const prebuild = startable ? await prebuildBackend(opts, startable, clean) : null;
+  const codePorts = startable
+    ? await backendCodePorts(manifest, read, opts.files, startable.entry)
+    : [];
+  const boot = await runBootLadder({
+    sandbox: sb,
+    manifest,
+    read,
+    env: opts.env,
+    seed: opts.seed,
+    mongoVersion: opts.mongoVersion,
+    tierTimeoutMs: timeout,
+    codePorts,
+    prepared: true,
+    log: opts.log,
+  });
+  const up = boot.attempts.find((a) => a.outcome === 'up');
+
+  // 2. Seed data. 3. Frontend. 4. Health.
+  const seed = await seedData(opts, boot, clean);
+  const frontend = await startFrontend(opts, boot, up);
+  const backendHealth = await checkParts(sb, boot, frontend, opts.healthWindowMs ?? 60_000, clean);
+
+  // 5. Classify.
+  const status = classify({
+    backendTier: manifest.backend ? boot.tier : null,
+    backendHealthy: !!backendHealth?.ok,
+    hasFrontend: !!manifest.frontend,
+    frontendHealthy: !!frontend?.health?.ok,
+  });
+  const be = backendCause(!!manifest.backend, boot, prebuild, backendHealth, !sb.running);
+  const causes = [be.cause, frontendCauseOf(frontend)].filter((c): c is RootCause => !!c);
 
   return {
     status,
@@ -320,7 +376,7 @@ export async function runVerification(opts: {
       codePorts,
       startupMs: up?.durationMs,
       health: backendHealth,
-      crash: status === 'running' ? null : crash,
+      crash: status === 'running' ? null : be.crash,
     },
     frontend,
     seed,

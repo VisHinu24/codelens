@@ -1,28 +1,22 @@
 import { prisma } from '@codelens/db';
-import {
-  createEvaluationQueue,
-  createLogger,
-  createStorage,
-  secretBox,
-  storageConfigFromEnv,
-} from '@codelens/server';
+import { reapSandboxes, sandboxConfigFromEnv, sandboxLimiter } from '@codelens/sandbox';
+import { createServerContext } from '@codelens/server';
 import { parseEnv, QUEUE_NAMES, ServerEnvSchema } from '@codelens/shared';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { createApiTestStage } from './api-test';
 import { createIngestStage, evaluationWorkDir } from './ingest';
-import { createStaticAnalysisStage } from './static-analysis';
-import { reapSandboxes, sandboxConfigFromEnv, sandboxLimiter } from '@codelens/sandbox';
+import { createPipelineWorker, DEFAULT_WORKER_CONCURRENCY, type StageHandlers } from './pipeline';
 import { createRuntimeStage } from './runtime';
 import { createSetupStage } from './setup';
-import { createPipelineWorker, type StageHandlers } from './pipeline';
 import { stubHandlers } from './stages';
+import { createStaticAnalysisStage } from './static-analysis';
 
 const env = parseEnv(
   ServerEnvSchema.extend({
-    SANDBOX_RUNTIME: z.enum(['runsc', 'runc']).default('runc'),
-    WORKER_CONCURRENCY: z.coerce.number().int().positive().default(4),
+    WORKER_CONCURRENCY: z.coerce.number().int().positive().default(DEFAULT_WORKER_CONCURRENCY),
     /** Where projects are cloned/unzipped while they're evaluated. */
     WORK_DIR: z.string().default(join(tmpdir(), 'codelens-work')),
     /** Sandboxes this worker runs at once (a laptop fits one or two; each may use 4 GB). */
@@ -31,13 +25,21 @@ const env = parseEnv(
   process.env,
 );
 
-const logger = createLogger('worker', { level: env.LOG_LEVEL });
-const storage = createStorage(storageConfigFromEnv(env));
-const queue = createEvaluationQueue({ redisUrl: env.REDIS_URL, prefix: env.QUEUE_PREFIX });
+const { logger, storage, queue, secrets, onShutdown } = createServerContext('worker', env);
 
+// SANDBOX_RUNTIME, SANDBOX_DOCKER and SANDBOX_DEADLINE_MS are read by the sandbox package.
 const sandbox = sandboxConfigFromEnv(process.env);
+// Student code under plain Docker isolation is for development only.
+if (
+  !sandbox.runtime &&
+  process.env.NODE_ENV === 'production' &&
+  process.env.SANDBOX_ALLOW_RUNC !== 'true'
+) {
+  throw new Error(
+    'SANDBOX_RUNTIME=runc gives student code only Docker isolation. Use runsc (gVisor) in production, or set SANDBOX_ALLOW_RUNC=true to accept the risk.',
+  );
+}
 const limiter = sandboxLimiter(env.SANDBOX_MAX_CONCURRENT);
-const secrets = env.ENV_ENCRYPTION_KEY ? secretBox(env.ENV_ENCRYPTION_KEY) : undefined;
 
 // Real stages replace stubs phase by phase.
 const handlers: StageHandlers = {
@@ -46,6 +48,7 @@ const handlers: StageHandlers = {
   static_analysis: createStaticAnalysisStage({ workRoot: env.WORK_DIR }),
   setup: createSetupStage({ workRoot: env.WORK_DIR, sandbox, limiter }),
   runtime: createRuntimeStage({ workRoot: env.WORK_DIR, sandbox, limiter, secrets }),
+  api_test: createApiTestStage({ workRoot: env.WORK_DIR }),
 };
 
 const worker = createPipelineWorker({
@@ -70,7 +73,7 @@ worker.on('ready', () =>
   logger.info(
     {
       queue: QUEUE_NAMES.evaluations,
-      sandboxRuntime: env.SANDBOX_RUNTIME,
+      sandboxRuntime: sandbox.runtime ?? 'runc',
       concurrency: env.WORKER_CONCURRENCY,
       workDir: env.WORK_DIR,
     },
@@ -87,13 +90,7 @@ const reap = () =>
 void reap();
 setInterval(reap, 5 * 60_000).unref();
 
-const shutdown = async () => {
-  logger.info('shutting down');
-  await worker.close();
-  await queue.close();
-  storage.destroy();
-  await prisma.$disconnect();
-  process.exit(0);
-};
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+onShutdown(
+  () => worker.close(),
+  () => prisma.$disconnect(),
+);

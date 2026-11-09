@@ -1,7 +1,5 @@
 export {
   crashLine,
-  prepareSandbox,
-  failureReason,
   runBootLadder,
   TIER_LABELS,
   type BootAttempt,
@@ -10,10 +8,30 @@ export {
   type MockCall,
   type Tier,
 } from './boot';
-export { buildEnv, PORTS, redact, synth, toShellEnv, type EnvEntry, type RunEnv } from './env';
+export {
+  buildEnv,
+  PORTS,
+  redactEnvValues,
+  synth,
+  toShellEnv,
+  type EnvEntry,
+  type RunEnv,
+} from './env';
 export { bootFindings } from './findings';
 export { SANDBOX_SHIM_DIR, SHIM_DIR } from './paths';
-export { bootProject, runProject } from './run';
+export { bootProject, notRunResult, runProject, type ProjectRun } from './run';
+export { apiPlan, type ApiCase, type ApiPlan, type CaseKind, type RoutePlan } from './api-plan';
+export {
+  apiNotExecuted,
+  judgeRoute,
+  runApiTests,
+  type ApiResult,
+  type ApiTrace,
+  type IssueKind,
+  type RouteResult,
+  type RouteStatus,
+} from './api-test';
+export { apiFindings } from './api-findings';
 export {
   categorize,
   classify,

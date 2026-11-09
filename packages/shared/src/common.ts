@@ -22,3 +22,10 @@ export const PIPELINE_MODULES = [
 ] as const;
 export const PipelineModuleSchema = z.enum(PIPELINE_MODULES);
 export type PipelineModule = z.infer<typeof PipelineModuleSchema>;
+
+/** Path of a project folder's package.json, relative to the repo root (`.` = the root). */
+export const packageJsonOf = (dir: string) =>
+  dir === '.' ? 'package.json' : `${dir}/package.json`;
+
+/** A project folder as said in a finding (`.` = "the project root"). */
+export const dirLabel = (dir: string) => (dir === '.' ? 'the project root' : dir);

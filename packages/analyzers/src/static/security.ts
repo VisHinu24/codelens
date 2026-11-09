@@ -4,16 +4,15 @@
  * permissive CORS, and write routes without auth middleware.
  * Secret values are always redacted before they are stored.
  */
-import type { Route, Severity } from '@codelens/shared';
+import type { FindingsBuilder, Route, Severity } from '@codelens/shared';
 import { posix } from 'node:path';
 import type { ProjectTree } from '../tree';
 import { keyName, lineOf, memberPath, stringValue, unwrap, walk, type t } from './ast';
 import { isCommittedEnvFile } from './env';
-import type { FindingsBuilder } from './findings';
 import type { ModuleIndex } from './modules';
 
 /** Shows just enough to recognise a secret: `sk_l…(32 chars)`. */
-export const redact = (s: string) => `${s.slice(0, 4)}…(${s.length} chars)`;
+export const maskSecret = (s: string) => `${s.slice(0, 4)}…(${s.length} chars)`;
 
 type SecretRule = { id: string; title: string; re: RegExp; severity: Severity };
 
@@ -132,8 +131,8 @@ export async function scanSecrets(tree: ProjectTree, fb: FindingsBuilder) {
           category: 'security',
           severity,
           title: `${rule.title} in source`,
-          detail: `Found what looks like a ${rule.title.toLowerCase()} (${redact(m[0])}) in ${file}:${i + 1}. Move it to an environment variable and rotate it.`,
-          evidence: [fb.file({ file, line: i + 1 }, line.replace(m[0], redact(m[0])))],
+          detail: `Found what looks like a ${rule.title.toLowerCase()} (${maskSecret(m[0])}) in ${file}:${i + 1}. Move it to an environment variable and rotate it.`,
+          evidence: [fb.file({ file, line: i + 1 }, line.replace(m[0], maskSecret(m[0])))],
         });
         count++;
         return;
@@ -147,8 +146,8 @@ export async function scanSecrets(tree: ProjectTree, fb: FindingsBuilder) {
           category: 'security',
           severity: isTestFile(file) || isExampleFile(file) ? 'low' : 'medium',
           title: 'Hard-coded credential',
-          detail: `"${g[1]}" is assigned a literal value (${redact(g[2]!)}) in ${file}:${i + 1}. Read it from an environment variable instead.`,
-          evidence: [fb.file({ file, line: i + 1 }, line.replace(g[2]!, redact(g[2]!)))],
+          detail: `"${g[1]}" is assigned a literal value (${maskSecret(g[2]!)}) in ${file}:${i + 1}. Read it from an environment variable instead.`,
+          evidence: [fb.file({ file, line: i + 1 }, line.replace(g[2]!, maskSecret(g[2]!)))],
         });
         count++;
       }
@@ -312,7 +311,7 @@ export function scanCodePatterns(
             category: 'security',
             severity: 'high',
             title: 'Hard-coded JWT secret',
-            detail: `${file}:${at.line} signs/verifies tokens with a literal secret (${redact(secret)}). Anyone who reads the code can forge tokens; use an environment variable.`,
+            detail: `${file}:${at.line} signs/verifies tokens with a literal secret (${maskSecret(secret)}). Anyone who reads the code can forge tokens; use an environment variable.`,
             evidence: [fb.file(at)],
           });
         }

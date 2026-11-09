@@ -3,8 +3,8 @@
  * if the folder is gone (e.g. a retry on another worker). URL submissions are
  * re-cloned at the exact commit ingest recorded, so every stage sees the same code.
  */
-import { cloneRepo, extractZip, IngestError } from '@codelens/analyzers';
-import type { ProjectManifest } from '@codelens/shared';
+import { cloneRepo, extractZip, IngestError, loadTree } from '@codelens/analyzers';
+import { ProjectManifestSchema, type ProjectManifest } from '@codelens/shared';
 import { UnrecoverableError } from 'bullmq';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -104,3 +104,20 @@ export async function ensureSource(
   const fetched = await fetchSource(ctx, workRoot, manifest.source.commitSha);
   return fetched.projectDir;
 }
+
+/** What most stages start with: the manifest from ingest, the project folder and its file tree. */
+export async function loadProject(
+  ctx: StageContext,
+  workRoot: string,
+  /** Already read by the caller; read from storage otherwise. */
+  known?: ProjectManifest,
+) {
+  const manifest =
+    known ?? ProjectManifestSchema.parse(await ctx.storage.getJson(ctx.keys.manifest));
+  const projectDir = await ensureSource(ctx, workRoot, manifest);
+  const tree = await loadTree(projectDir);
+  return { manifest, projectDir, tree };
+}
+
+/** Drops a step's log (stored as its own object) before the step goes into a summary. */
+export const withoutLog = <T extends { log: string }>({ log: _log, ...rest }: T) => rest;

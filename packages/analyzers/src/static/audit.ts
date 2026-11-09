@@ -1,9 +1,15 @@
 /**
  * `npm audit` against each package-lock.json. Only the lockfile is read
  * (`--package-lock-only`): nothing is installed and no package scripts run.
- * The registry is pinned to npmjs.org so a project's .npmrc can't redirect it.
+ *
+ * npm runs on the host, so the project must not be able to configure it: each audit runs in an
+ * empty temp folder holding only package.json and package-lock.json (no project .npmrc), with
+ * empty user/global config files and a minimal environment (no server secrets for an .npmrc to
+ * expand). The registry is pinned to npmjs.org.
  */
 import { spawn } from 'node:child_process';
+import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export type AuditVulnerability = {
@@ -29,7 +35,57 @@ export type AuditReport = {
   results: AuditResult[];
 };
 
-function runNpm(args: string[], cwd: string, timeoutMs: number) {
+/** Host variables npm needs to run and reach the registry; nothing else is passed on. */
+const PASS_ENV = [
+  'PATH',
+  'Path',
+  'HOME',
+  'USERPROFILE',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'SystemRoot',
+  'ComSpec',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'no_proxy',
+];
+
+function npmEnv(config: { user: string; global: string }): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const k of PASS_ENV) if (process.env[k] !== undefined) env[k] = process.env[k];
+  return {
+    ...env,
+    npm_config_userconfig: config.user,
+    npm_config_globalconfig: config.global,
+    npm_config_registry: 'https://registry.npmjs.org/',
+    npm_config_ignore_scripts: 'true',
+    npm_config_fund: 'false',
+    npm_config_update_notifier: 'false',
+    npm_config_audit: 'true',
+  };
+}
+
+/** A temp folder with only the folder's package.json and package-lock.json, plus empty npmrcs. */
+async function isolatedCopy(dir: string) {
+  const tmp = await mkdtemp(join(tmpdir(), 'codelens-audit-'));
+  await copyFile(join(dir, 'package-lock.json'), join(tmp, 'package-lock.json'));
+  await copyFile(join(dir, 'package.json'), join(tmp, 'package.json')).catch(() =>
+    writeFile(join(tmp, 'package.json'), '{}'),
+  );
+  // Outside the project folder npm would search, and separate (npm refuses one file twice).
+  const config = { user: join(tmp, 'user.npmrc'), global: join(tmp, 'global.npmrc') };
+  await writeFile(config.user, '');
+  await writeFile(config.global, '');
+  return { tmp, config };
+}
+
+function runNpm(args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number) {
   return new Promise<{ code: number | null; stdout: string; stderr: string; timedOut: boolean }>(
     (resolve) => {
       const isWin = process.platform === 'win32';
@@ -38,14 +94,7 @@ function runNpm(args: string[], cwd: string, timeoutMs: number) {
         cwd,
         shell: isWin,
         windowsHide: true,
-        env: {
-          ...process.env,
-          npm_config_registry: 'https://registry.npmjs.org/',
-          npm_config_ignore_scripts: 'true',
-          npm_config_fund: 'false',
-          npm_config_update_notifier: 'false',
-          npm_config_audit: 'true',
-        },
+        env,
       });
       let stdout = '';
       let stderr = '';
@@ -84,8 +133,14 @@ export async function runNpmAudit(
   }
   const results: AuditResult[] = [];
   for (const dir of lockfileDirs) {
-    const cwd = dir === '.' ? projectDir : join(projectDir, ...dir.split('/'));
-    const res = await runNpm(['audit', '--json', '--package-lock-only'], cwd, timeoutMs);
+    const src = dir === '.' ? projectDir : join(projectDir, ...dir.split('/'));
+    const { tmp, config } = await isolatedCopy(src);
+    const res = await runNpm(
+      ['audit', '--json', '--package-lock-only'],
+      tmp,
+      npmEnv(config),
+      timeoutMs,
+    ).finally(() => rm(tmp, { recursive: true, force: true }));
     let json: Record<string, unknown> | null = null;
     try {
       json = JSON.parse(res.stdout);

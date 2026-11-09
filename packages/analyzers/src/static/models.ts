@@ -59,6 +59,22 @@ const truthy = (n: t.Node | null) => {
   return u.type !== 'NullLiteral'; // functions / expressions: assume true
 };
 
+/** Literal enum values: `enum: ['a', 'b']` or `enum: { values: ['a', 'b'] }`. */
+function enumValues(n: t.Node | null): string[] {
+  if (!n) return [];
+  let node = unwrap(n);
+  if (node.type === 'ObjectExpression') {
+    const v = prop(node, 'values');
+    if (!v) return [];
+    node = unwrap(v);
+  }
+  if (node.type !== 'ArrayExpression') return [];
+  return node.elements
+    .map((e) => (e ? stringValue(e as t.Node) : null))
+    .filter((v): v is string => typeof v === 'string')
+    .slice(0, 50);
+}
+
 function fieldsOf(def: t.ObjectExpression, prefix = '', depth = 0): Field[] {
   const out: Field[] = [];
   for (const p of def.properties) {
@@ -82,12 +98,14 @@ function fieldsOf(def: t.ObjectExpression, prefix = '', depth = 0): Field[] {
         : null;
     const opts = spec ?? arraySpec;
     const ref = opts ? stringValue(prop(opts, 'ref')) : null;
+    const values = opts ? enumValues(prop(opts, 'enum')) : [];
     out.push({
       name: full,
       type: typeName(value),
       required: opts ? truthy(prop(opts, 'required')) : false,
       unique: opts ? truthy(prop(opts, 'unique')) : false,
       ...(ref ? { ref } : {}),
+      ...(values.length ? { enum: values } : {}),
       validators: opts
         ? VALIDATOR_KEYS.filter((k) => k !== 'required' && k !== 'unique' && prop(opts, k))
         : [],

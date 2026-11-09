@@ -4,6 +4,8 @@ export { ensureProxy } from './proxy';
 export { reapSandboxes, sandboxResources } from './reaper';
 export {
   removeVolume,
+  SANDBOX_SRC,
+  sandboxCwd,
   Sandbox,
   sandboxLimiter,
   volumeExists,

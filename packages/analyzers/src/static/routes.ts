@@ -119,7 +119,8 @@ const flatten = (args: t.Node[]) =>
     a.type === 'ArrayExpression' ? (a.elements.filter(Boolean) as t.Node[]) : [a],
   );
 
-export function extractRoutes(index: ModuleIndex, backendFiles: string[]): RouteExtraction {
+/** Apps, routers and route functions found so far, with helpers that resolve references to them. */
+function createRouteGraph(index: ModuleIndex) {
   const nodes = new Map<string, RouterNode>();
   const unresolvedMounts: RouteExtraction['unresolvedMounts'] = [];
   const fileAliases = new Map<string, Map<string, string>>(); // file → local name → router key
@@ -130,59 +131,6 @@ export function extractRoutes(index: ModuleIndex, backendFiles: string[]): Route
       nodes.set(key, { key, file, kind, middleware: [], routes: [], mounts: [] });
     return nodes.get(key)!;
   };
-
-  // Pass 1: register apps, routers and route functions.
-  for (const file of backendFiles) {
-    const mod = index.modules.get(file);
-    if (!mod) continue;
-    const names = expressNames(mod);
-    const aliases = new Map<string, string>();
-    walk(mod.ast.program, (n) => {
-      if (n.type === 'VariableDeclarator' && n.id.type === 'Identifier' && n.init) {
-        const kind = classifyCreation(n.init, names);
-        if (kind) {
-          const key = `${file}#${n.id.name}`;
-          add(key, file, kind);
-          aliases.set(n.id.name, key);
-        }
-      }
-    });
-    fileAliases.set(file, aliases);
-
-    // Exported functions taking the app/router as first parameter.
-    const fns: Array<{ fn: t.Node; param: string; key: string }> = [];
-    for (const [exportName, entry] of mod.exports) {
-      let fn: t.Node | null | undefined = entry.node;
-      if (!fn && entry.local) fn = mod.decls.get(entry.local)?.node;
-      if (!fn) continue;
-      fn = unwrap(fn);
-      if (!isFunctionNode(fn)) continue;
-      const p = fn.params[0];
-      if (!p || p.type !== 'Identifier' || aliases.has(p.name)) continue;
-      // Only a route function if it registers routes on that parameter (not `(req, res, next)` middleware).
-      const param = p.name;
-      let registersRoutes = false;
-      walk(fn.body, (n) => {
-        if (registersRoutes) return 'skip';
-        if (
-          n.type === 'CallExpression' &&
-          n.callee.type === 'MemberExpression' &&
-          n.callee.object.type === 'Identifier' &&
-          n.callee.object.name === param &&
-          n.callee.property.type === 'Identifier' &&
-          (METHODS.has(n.callee.property.name) ||
-            n.callee.property.name === 'use' ||
-            n.callee.property.name === 'route')
-        ) {
-          registersRoutes = true;
-        }
-      });
-      if (!registersRoutes) continue;
-      const key = `${file}#fn:${exportName}`;
-      fns.push({ fn, param, key });
-    }
-    fnBodies.set(file, fns);
-  }
 
   const routerKeyForExport = (file: string, name: string): string | null => {
     const found = index.findExport(file, name);
@@ -249,154 +197,228 @@ export function extractRoutes(index: ModuleIndex, backendFiles: string[]): Route
     return fallback;
   };
 
-  // Pass 2: routes, router middleware and mounts.
-  const scanCalls = (
-    file: string,
-    root: t.Node,
-    aliases: Map<string, string>,
-    skip: Set<t.Node>,
-  ) => {
-    const mod = index.modules.get(file)!;
-    const routerOf = (expr: t.Node): { key: string; routePath: string | null } | null => {
-      const node = unwrap(expr);
-      if (node.type === 'Identifier') {
-        const key = aliases.get(node.name);
-        return key ? { key, routePath: null } : null;
+  return {
+    index,
+    nodes,
+    unresolvedMounts,
+    fileAliases,
+    fnBodies,
+    add,
+    routerKeyForExport,
+    routerKeyFor,
+    handlerRef,
+  };
+}
+type RouteGraph = ReturnType<typeof createRouteGraph>;
+
+/** Pass 1: registers a file's apps, routers and exported route functions. */
+function registerRouters(g: RouteGraph, file: string) {
+  const { index, fileAliases, fnBodies, add } = g;
+  const mod = index.modules.get(file);
+  if (!mod) return;
+  const names = expressNames(mod);
+  const aliases = new Map<string, string>();
+  walk(mod.ast.program, (n) => {
+    if (n.type === 'VariableDeclarator' && n.id.type === 'Identifier' && n.init) {
+      const kind = classifyCreation(n.init, names);
+      if (kind) {
+        const key = `${file}#${n.id.name}`;
+        add(key, file, kind);
+        aliases.set(n.id.name, key);
       }
-      // router.route('/x').get(...).post(...)
+    }
+  });
+  fileAliases.set(file, aliases);
+
+  // Exported functions taking the app/router as first parameter.
+  const fns: Array<{ fn: t.Node; param: string; key: string }> = [];
+  for (const [exportName, entry] of mod.exports) {
+    let fn: t.Node | null | undefined = entry.node;
+    if (!fn && entry.local) fn = mod.decls.get(entry.local)?.node;
+    if (!fn) continue;
+    fn = unwrap(fn);
+    if (!isFunctionNode(fn)) continue;
+    const p = fn.params[0];
+    if (!p || p.type !== 'Identifier' || aliases.has(p.name)) continue;
+    // Only a route function if it registers routes on that parameter (not `(req, res, next)` middleware).
+    const param = p.name;
+    let registersRoutes = false;
+    walk(fn.body, (n) => {
+      if (registersRoutes) return 'skip';
       if (
-        node.type === 'CallExpression' &&
-        node.callee.type === 'MemberExpression' &&
-        node.callee.property.type === 'Identifier'
+        n.type === 'CallExpression' &&
+        n.callee.type === 'MemberExpression' &&
+        n.callee.object.type === 'Identifier' &&
+        n.callee.object.name === param &&
+        n.callee.property.type === 'Identifier' &&
+        (METHODS.has(n.callee.property.name) ||
+          n.callee.property.name === 'use' ||
+          n.callee.property.name === 'route')
       ) {
-        const prop = node.callee.property.name;
-        if (prop === 'route') {
-          const base = routerOf(node.callee.object);
-          const p = stringValue(node.arguments[0], mod.consts);
-          return base && p !== null ? { key: base.key, routePath: p } : null;
-        }
-        if (METHODS.has(prop)) {
-          const base = routerOf(node.callee.object);
-          return base?.routePath != null ? base : null;
-        }
+        registersRoutes = true;
       }
-      return null;
-    };
+    });
+    if (!registersRoutes) continue;
+    const key = `${file}#fn:${exportName}`;
+    fns.push({ fn, param, key });
+  }
+  fnBodies.set(file, fns);
+}
 
-    walk(root, (n) => {
-      if (skip.has(n)) return 'skip';
-      if (n.type !== 'CallExpression') return;
-      const callee = unwrap(n.callee);
-
-      // routeFn(app) / require('./routes')(app)
-      if (callee.type === 'Identifier' || requireSource(callee)) {
-        const appArg = n.arguments.find((a) => a.type === 'Identifier' && aliases.has(a.name)) as
-          t.Identifier | undefined;
-        if (appArg) {
-          const targetKey = routerKeyFor(file, callee);
-          if (targetKey?.includes('#fn:')) {
-            nodes.get(aliases.get(appArg.name)!)!.mounts.push({
-              file,
-              prefix: '',
-              middleware: [],
-              start: n.start ?? 0,
-              targets: [{ kind: 'key', key: targetKey }],
-              line: lineOf(n),
-            });
-          }
-        }
-        return;
+/** Pass 2 for one call tree: routes, router middleware and mounts. */
+function scanCalls(
+  g: RouteGraph,
+  file: string,
+  root: t.Node,
+  aliases: Map<string, string>,
+  skip: Set<t.Node>,
+) {
+  const { index, nodes, routerKeyFor, handlerRef } = g;
+  const mod = index.modules.get(file)!;
+  const routerOf = (expr: t.Node): { key: string; routePath: string | null } | null => {
+    const node = unwrap(expr);
+    if (node.type === 'Identifier') {
+      const key = aliases.get(node.name);
+      return key ? { key, routePath: null } : null;
+    }
+    // router.route('/x').get(...).post(...)
+    if (
+      node.type === 'CallExpression' &&
+      node.callee.type === 'MemberExpression' &&
+      node.callee.property.type === 'Identifier'
+    ) {
+      const prop = node.callee.property.name;
+      if (prop === 'route') {
+        const base = routerOf(node.callee.object);
+        const p = stringValue(node.arguments[0], mod.consts);
+        return base && p !== null ? { key: base.key, routePath: p } : null;
       }
-
-      if (
-        callee.type !== 'MemberExpression' ||
-        callee.computed ||
-        callee.property.type !== 'Identifier'
-      )
-        return;
-      const method = callee.property.name;
-      const base = routerOf(callee.object);
-      if (!base) return;
-      const router = nodes.get(base.key)!;
-      const args = n.arguments as t.Node[];
-      const at: SourceRef = { file, line: lineOf(n) };
-
-      if (METHODS.has(method)) {
-        let path = base.routePath;
-        let rest = args;
-        if (path === null) {
-          path = stringValue(args[0], mod.consts);
-          rest = args.slice(1);
-          if (path === null || rest.length === 0) return; // app.get('port') etc.
-        }
-        const handlers = flatten(rest);
-        const last = handlers.at(-1);
-        if (!last) return;
-        router.routes.push({
-          method: method.toUpperCase(),
-          path,
-          middleware: handlers.slice(0, -1).map(middlewareName),
-          start: n.start ?? 0,
-          declaredAt: at,
-          handler: handlerRef(file, last, at),
-        });
-        return;
+      if (METHODS.has(prop)) {
+        const base = routerOf(node.callee.object);
+        return base?.routePath != null ? base : null;
       }
+    }
+    return null;
+  };
 
-      if (method === 'use') {
-        const prefix = stringValue(args[0], mod.consts);
-        const rest = flatten(prefix !== null ? args.slice(1) : args);
-        const middleware: string[] = [];
-        const targets: MountTarget[] = [];
-        for (const a of rest) {
-          const u = unwrap(a);
-          const looksLikeRouter =
-            u.type === 'Identifier' || u.type === 'MemberExpression' || requireSource(u) !== null;
-          if (looksLikeRouter && !(u.type === 'CallExpression' && !requireSource(u))) {
-            targets.push({ kind: 'expr', node: u });
-          } else {
-            middleware.push(middlewareName(u));
-          }
-        }
-        if (targets.length === 0) {
-          for (const m of middleware) {
-            router.middleware.push({ name: m, start: n.start ?? 0, prefix: prefix ?? undefined });
-          }
-        } else {
-          router.mounts.push({
+  walk(root, (n) => {
+    if (skip.has(n)) return 'skip';
+    if (n.type !== 'CallExpression') return;
+    const callee = unwrap(n.callee);
+
+    // routeFn(app) / require('./routes')(app)
+    if (callee.type === 'Identifier' || requireSource(callee)) {
+      const appArg = n.arguments.find((a) => a.type === 'Identifier' && aliases.has(a.name)) as
+        t.Identifier | undefined;
+      if (appArg) {
+        const targetKey = routerKeyFor(file, callee);
+        if (targetKey?.includes('#fn:')) {
+          nodes.get(aliases.get(appArg.name)!)!.mounts.push({
             file,
-            prefix: prefix ?? '',
-            middleware,
+            prefix: '',
+            middleware: [],
             start: n.start ?? 0,
-            targets,
+            targets: [{ kind: 'key', key: targetKey }],
             line: lineOf(n),
           });
         }
       }
-    });
-  };
+      return;
+    }
 
-  for (const file of backendFiles) {
-    const mod = index.modules.get(file);
-    if (!mod) continue;
-    const fns = fnBodies.get(file) ?? [];
-    // `import { app } from './socket'` / `const router = require('./routes')`: same app/router as there.
-    const aliases = new Map(fileAliases.get(file)!);
-    for (const local of mod.imports.keys()) {
-      if (aliases.has(local)) continue;
-      const key = routerKeyFor(file, { type: 'Identifier', name: local } as t.Identifier);
-      if (key && !key.includes('#fn:')) aliases.set(local, key);
+    if (
+      callee.type !== 'MemberExpression' ||
+      callee.computed ||
+      callee.property.type !== 'Identifier'
+    )
+      return;
+    const method = callee.property.name;
+    const base = routerOf(callee.object);
+    if (!base) return;
+    const router = nodes.get(base.key)!;
+    const args = n.arguments as t.Node[];
+    const at: SourceRef = { file, line: lineOf(n) };
+
+    if (METHODS.has(method)) {
+      let path = base.routePath;
+      let rest = args;
+      if (path === null) {
+        path = stringValue(args[0], mod.consts);
+        rest = args.slice(1);
+        if (path === null || rest.length === 0) return; // app.get('port') etc.
+      }
+      const handlers = flatten(rest);
+      const last = handlers.at(-1);
+      if (!last) return;
+      router.routes.push({
+        method: method.toUpperCase(),
+        path,
+        middleware: handlers.slice(0, -1).map(middlewareName),
+        start: n.start ?? 0,
+        declaredAt: at,
+        handler: handlerRef(file, last, at),
+      });
+      return;
     }
-    scanCalls(file, mod.ast.program, aliases, new Set(fns.map((f) => f.fn)));
-    for (const f of fns) {
-      add(f.key, file, 'fn');
-      const fnAliases = new Map(aliases);
-      fnAliases.set(f.param, f.key);
-      scanCalls(file, f.fn, fnAliases, new Set());
+
+    if (method === 'use') {
+      const prefix = stringValue(args[0], mod.consts);
+      const rest = flatten(prefix !== null ? args.slice(1) : args);
+      const middleware: string[] = [];
+      const targets: MountTarget[] = [];
+      for (const a of rest) {
+        const u = unwrap(a);
+        const looksLikeRouter =
+          u.type === 'Identifier' || u.type === 'MemberExpression' || requireSource(u) !== null;
+        if (looksLikeRouter && !(u.type === 'CallExpression' && !requireSource(u))) {
+          targets.push({ kind: 'expr', node: u });
+        } else {
+          middleware.push(middlewareName(u));
+        }
+      }
+      if (targets.length === 0) {
+        for (const m of middleware) {
+          router.middleware.push({ name: m, start: n.start ?? 0, prefix: prefix ?? undefined });
+        }
+      } else {
+        router.mounts.push({
+          file,
+          prefix: prefix ?? '',
+          middleware,
+          start: n.start ?? 0,
+          targets,
+          line: lineOf(n),
+        });
+      }
     }
+  });
+}
+
+/** Pass 2 for one file: the file's own calls, then each route function's body. */
+function scanFile(g: RouteGraph, file: string) {
+  const { index, fileAliases, fnBodies, add, routerKeyFor } = g;
+  const mod = index.modules.get(file);
+  if (!mod) return;
+  const fns = fnBodies.get(file) ?? [];
+  // `import { app } from './socket'` / `const router = require('./routes')`: same app/router as there.
+  const aliases = new Map(fileAliases.get(file)!);
+  for (const local of mod.imports.keys()) {
+    if (aliases.has(local)) continue;
+    const key = routerKeyFor(file, { type: 'Identifier', name: local } as t.Identifier);
+    if (key && !key.includes('#fn:')) aliases.set(local, key);
   }
+  scanCalls(g, file, mod.ast.program, aliases, new Set(fns.map((f) => f.fn)));
+  for (const f of fns) {
+    add(f.key, file, 'fn');
+    const fnAliases = new Map(aliases);
+    fnAliases.set(f.param, f.key);
+    scanCalls(g, file, f.fn, fnAliases, new Set());
+  }
+}
 
-  // Resolve mount targets; identifiers that aren't routers are middleware after all.
+/** Resolves mount targets; identifiers that aren't routers are middleware after all. */
+function resolveMounts(g: RouteGraph) {
+  const { nodes, unresolvedMounts, routerKeyFor } = g;
   for (const node of nodes.values()) {
     for (const mount of node.mounts) {
       const resolved: MountTarget[] = [];
@@ -423,8 +445,11 @@ export function extractRoutes(index: ModuleIndex, backendFiles: string[]): Route
       mount.targets = resolved;
     }
   }
+}
 
-  // Walk from every app.
+/** Walks from every app to full paths; routers no app reaches are kept, flagged as unmounted. */
+function flattenRoutes(g: RouteGraph): RouteExtraction {
+  const { nodes, unresolvedMounts } = g;
   const out = new Map<string, Route>();
   const visited = new Set<string>();
   const emit = (r: RawRoute, path: string, middleware: string[], mounted: boolean) => {
@@ -486,6 +511,14 @@ export function extractRoutes(index: ModuleIndex, backendFiles: string[]): Route
     (a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method),
   );
   return { routes, apps: apps.length, routers: nodes.size - apps.length, unresolvedMounts };
+}
+
+export function extractRoutes(index: ModuleIndex, backendFiles: string[]): RouteExtraction {
+  const g = createRouteGraph(index);
+  for (const file of backendFiles) registerRouters(g, file);
+  for (const file of backendFiles) scanFile(g, file);
+  resolveMounts(g);
+  return flattenRoutes(g);
 }
 
 /** Segments for matching: params (`:id`, `:id?`) and `*` become wildcards. */
