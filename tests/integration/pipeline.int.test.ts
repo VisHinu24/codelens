@@ -213,4 +213,53 @@ describe('validation', () => {
     const res = await request(app).post(`/evaluations/${id}/retry`);
     expect(res.status).toBe(409);
   });
+
+  it('saves the feature map (features and the endpoints they own) and replaces it on re-run', async () => {
+    const feature = (name: string, paths: string[]) => ({
+      name,
+      description: `${name} feature`,
+      pageRef: { path: '/x', component: 'X', file: 'client/src/X.jsx', line: 3 },
+      models: ['Product'],
+      status: 'worked' as const,
+      endpoints: paths.map((path) => ({
+        method: 'GET',
+        path,
+        handlerRef: { file: 'server/routes/x.js', line: 10 },
+        status: 'passed' as const,
+        statusDetail: null,
+        latencyMs: 12,
+      })),
+    });
+    let calls = 0;
+    handlers.understanding = async (ctx) => {
+      calls++;
+      // Saving twice must leave only the second map (stage re-runs are idempotent).
+      await ctx.saveFeatureMap([feature('Old', ['/api/old'])]);
+      await ctx.saveFeatureMap([
+        feature('Products', ['/api/products', '/api/products/:id']),
+        feature('Cart', []),
+      ]);
+      return { status: 'completed' };
+    };
+    const id = await submitUrl();
+    await waitForStatus(id, ['completed']);
+    expect(calls).toBe(1);
+
+    const features = await prisma.feature.findMany({
+      where: { evaluationId: id },
+      include: { endpoints: true },
+      orderBy: { name: 'asc' },
+    });
+    expect(features.map((f) => [f.name, f.endpoints.length])).toEqual([
+      ['Cart', 0],
+      ['Products', 2],
+    ]);
+    expect(features[1]).toMatchObject({ status: 'worked', models: ['Product'] });
+    expect(features[1]!.endpoints[0]).toMatchObject({
+      evaluationId: id,
+      status: 'passed',
+      latencyMs: 12,
+    });
+    expect(await prisma.endpoint.count({ where: { evaluationId: id } })).toBe(2);
+  });
 });

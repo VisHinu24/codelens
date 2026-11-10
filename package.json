@@ -34,7 +34,8 @@
     "bench:boot": "node --env-file-if-exists=.env --import tsx benchmark/boot.ts",
     "bench:runtime": "node --env-file-if-exists=.env --import tsx benchmark/runtime.ts",
     "bench:api": "node --env-file-if-exists=.env --import tsx benchmark/api.ts",
-    "bench:ai": "node --env-file-if-exists=.env --import tsx benchmark/ai.ts"
+    "bench:ai": "node --env-file-if-exists=.env --import tsx benchmark/ai.ts",
+    "bench:understanding": "node --env-file-if-exists=.env --import tsx benchmark/understanding.ts"
   },
   "devDependencies": {
     "@codelens/ai": "*",
@@ -45,6 +46,7 @@
     "@codelens/server": "*",
     "@codelens/setup": "*",
     "@codelens/shared": "*",
+    "@codelens/understanding": "*",
     "@codelens/worker": "*",
     "@eslint/js": "^9.30.0",
     "@types/node": "^22.15.0",

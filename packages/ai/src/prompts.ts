@@ -43,8 +43,44 @@ export function definePrompt(def: PromptDef) {
 }
 export type Prompt = ReturnType<typeof definePrompt>;
 
-/** Phase 9 has one prompt, used by the live check; the M6–M8 phases add theirs here. */
+/** All prompts, one entry per job. M7 (review) and M8 (viva) add theirs here. */
 export const PROMPTS = {
+  /** M6: architecture summary, from the computed architecture facts plus the code digest. */
+  architectureSummary: definePrompt({
+    id: 'architecture_summary',
+    version: 1,
+    task: 'architecture',
+    maxOutputTokens: 3000,
+    json: true,
+    effort: 'low',
+    system: `You explain a student's MERN project to the evaluator who will grade it. You get
+architecture facts computed from the code (layers, imports between layers, most-used modules,
+data flow) and a compact digest of the files. Write 5 to 8 claims that together summarise the
+architecture: how the project is split into layers, where routes, controllers, models and auth
+live, how a request travels from a React page to the database, and anything notable about the
+structure (for example logic inside route files, or a missing layer). Plain language, one or two
+sentences each, no praise or grading.
+
+${CITATION_RULES}`,
+  }),
+  /** M6: names and one-line descriptions for the feature map's computed features. */
+  featureNames: definePrompt({
+    id: 'feature_names',
+    version: 1,
+    task: 'feature_map',
+    maxOutputTokens: 2500,
+    json: true,
+    effort: 'low',
+    system: `You name the user-facing features of a student's MERN project. Each input line is one
+feature computed from the code: its id, the React pages and API routes it covers, and the models
+it uses. For each id give a short name a user would recognise (2 to 4 words, e.g. "Shopping
+cart", "User sign-up and login", "Admin product management") and one sentence saying what the
+user can do with it, based only on the listed pages, routes and models.
+
+Answer with one JSON object: {"features": [{"id": string, "name": string, "description": string}]}.
+Use only ids from the input, exactly as written. Leave out a feature rather than guess.`,
+  }),
+  /** Phase 9's live check. */
   projectOverview: definePrompt({
     id: 'project_overview',
     version: 1,

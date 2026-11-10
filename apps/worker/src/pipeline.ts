@@ -43,6 +43,27 @@ export type StageContext = {
   log: Logger;
   /** Replaces this module's findings for the evaluation (idempotent on re-runs). */
   saveFindings: (module: PipelineModule, findings: Finding[]) => Promise<void>;
+  /** Replaces the evaluation's feature map: features and the endpoints they own (M6). */
+  saveFeatureMap: (features: FeatureRecord[]) => Promise<void>;
+};
+
+export type EndpointRecord = {
+  method: string;
+  path: string;
+  handlerRef: { file: string; line?: number };
+  status: 'passed' | 'failed' | 'not_executed';
+  statusDetail: string | null;
+  latencyMs: number | null;
+};
+
+export type FeatureRecord = {
+  name: string;
+  description: string | null;
+  /** The page the feature starts from (path, component, file). */
+  pageRef: { path: string; component: string; file: string | null; line: number | null } | null;
+  models: string[];
+  status: 'worked' | 'failed' | 'not_tested';
+  endpoints: EndpointRecord[];
 };
 
 export type StageOutcome =
@@ -196,6 +217,35 @@ export async function processStageJob(deps: PipelineDeps, job: Job<EvaluationJob
               source: f.source,
             })),
           }),
+        ]);
+      },
+      saveFeatureMap: async (features) => {
+        await deps.prisma.$transaction([
+          deps.prisma.endpoint.deleteMany({ where: { evaluationId } }),
+          deps.prisma.feature.deleteMany({ where: { evaluationId } }),
+          ...features.map((f) =>
+            deps.prisma.feature.create({
+              data: {
+                evaluationId,
+                name: f.name.slice(0, 200),
+                description: f.description?.slice(0, 2000) ?? null,
+                pageRef: f.pageRef ?? undefined,
+                models: f.models,
+                status: f.status,
+                endpoints: {
+                  create: f.endpoints.map((e) => ({
+                    evaluationId,
+                    method: e.method,
+                    path: e.path.slice(0, 1000),
+                    handlerRef: e.handlerRef,
+                    status: e.status,
+                    statusDetail: e.statusDetail?.slice(0, 1000) ?? null,
+                    latencyMs: e.latencyMs,
+                  })),
+                },
+              },
+            }),
+          ),
         ]);
       },
     });

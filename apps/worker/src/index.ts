@@ -1,3 +1,4 @@
+import { aiConfigFromEnv } from '@codelens/ai';
 import { prisma } from '@codelens/db';
 import { reapSandboxes, sandboxConfigFromEnv, sandboxLimiter } from '@codelens/sandbox';
 import { createServerContext } from '@codelens/server';
@@ -13,6 +14,7 @@ import { createRuntimeStage } from './runtime';
 import { createSetupStage } from './setup';
 import { stubHandlers } from './stages';
 import { createStaticAnalysisStage } from './static-analysis';
+import { createUnderstandingStage } from './understanding';
 
 const env = parseEnv(
   ServerEnvSchema.extend({
@@ -40,6 +42,8 @@ if (
   );
 }
 const limiter = sandboxLimiter(env.SANDBOX_MAX_CONCURRENT);
+// AI_PROVIDER / GROQ_API_KEY / ANTHROPIC_API_KEY; without a provider the AI parts are skipped.
+const ai = aiConfigFromEnv(process.env);
 
 // Real stages replace stubs phase by phase.
 const handlers: StageHandlers = {
@@ -49,6 +53,7 @@ const handlers: StageHandlers = {
   setup: createSetupStage({ workRoot: env.WORK_DIR, sandbox, limiter }),
   runtime: createRuntimeStage({ workRoot: env.WORK_DIR, sandbox, limiter, secrets }),
   api_test: createApiTestStage({ workRoot: env.WORK_DIR }),
+  understanding: createUnderstandingStage({ workRoot: env.WORK_DIR, ai }),
 };
 
 const worker = createPipelineWorker({
@@ -74,6 +79,8 @@ worker.on('ready', () =>
     {
       queue: QUEUE_NAMES.evaluations,
       sandboxRuntime: sandbox.runtime ?? 'runc',
+      ai:
+        ai.provider === 'none' ? 'off' : `${ai.provider} (${ai.models.small}, ${ai.models.large})`,
       concurrency: env.WORKER_CONCURRENCY,
       workDir: env.WORK_DIR,
     },

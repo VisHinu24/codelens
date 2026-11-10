@@ -1,7 +1,7 @@
 /**
  * Stub stage handlers. Each writes a small JSON result to object storage so the
  * whole pipeline (queue → stage → Postgres → S3) runs end to end. Real stages
- * (ingest through api_test so far) replace them in the worker's handler map.
+ * (ingest through understanding so far) replace them in the worker's handler map.
  */
 import { STAGES, type StageName } from '@codelens/shared';
 import type { StageHandler, StageHandlers } from './pipeline';

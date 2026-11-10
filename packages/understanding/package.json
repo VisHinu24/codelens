@@ -1,0 +1,17 @@
+{
+  "name": "@codelens/understanding",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "M6: architecture summary, feature map, diagrams (Mermaid architecture + ER, API table), grounded in the manifest and import graph.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@codelens/ai": "*",
+    "@codelens/shared": "*"
+  }
+}
