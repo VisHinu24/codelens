@@ -33,9 +33,11 @@
     "bench:install": "node --env-file-if-exists=.env --import tsx benchmark/install.ts",
     "bench:boot": "node --env-file-if-exists=.env --import tsx benchmark/boot.ts",
     "bench:runtime": "node --env-file-if-exists=.env --import tsx benchmark/runtime.ts",
-    "bench:api": "node --env-file-if-exists=.env --import tsx benchmark/api.ts"
+    "bench:api": "node --env-file-if-exists=.env --import tsx benchmark/api.ts",
+    "bench:ai": "node --env-file-if-exists=.env --import tsx benchmark/ai.ts"
   },
   "devDependencies": {
+    "@codelens/ai": "*",
     "@codelens/analyzers": "*",
     "@codelens/api": "*",
     "@codelens/db": "*",
