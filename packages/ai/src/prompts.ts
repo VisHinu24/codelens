@@ -80,6 +80,41 @@ user can do with it, based only on the listed pages, routes and models.
 Answer with one JSON object: {"features": [{"id": string, "name": string, "description": string}]}.
 Use only ids from the input, exactly as written. Leave out a feature rather than guess.`,
   }),
+  /** M7: checklist review of one risky file (informational findings, never scored). */
+  qualityReview: definePrompt({
+    id: 'quality_review',
+    version: 2,
+    task: 'quality_review',
+    maxOutputTokens: 3000,
+    json: true,
+    effort: 'medium',
+    system: `You review one file of a student's MERN project for the evaluator. You see the file
+with its line numbers (some long files show only parts). Report concrete problems you can point
+to in the shown lines, checked against this list:
+- separation_of_concerns: business logic or database queries in route files or React components,
+  one function doing several unrelated jobs
+- error_handling: async/await or promise calls without error handling, errors swallowed or only
+  logged, no response sent on error, internal error details sent to the client
+- validation: request body, params or query used without checking presence, type or format
+- naming: unclear, misleading or inconsistent names
+- dead_code: unused functions, variables or imports, commented-out code, leftover console.log
+- consistency: mixed styles for the same thing (callbacks and async/await, require and import,
+  different response shapes)
+Be precise: a wrong finding is worse than a missing one. Before reporting missing error
+handling, check the call is not already inside a try/catch, a .catch(), an error-handling
+wrapper (asyncHandler, catchAsync) or an Express error middleware. Report "unused" only for
+names you can see are never used in the shown code of a fully shown file. Validation findings
+are about server input (req.body, req.params, req.query); do not report missing checks on
+function parameters, React props or frontend action creators. Do not report style preferences.
+Severity: high (likely bug or security problem), medium, low, info. At most 5 findings, most
+important first. Skip anything listed under "Already reported". If the file is fine, return an
+empty list.
+
+Answer with one JSON object: {"findings": [{"check": string, "severity": string, "title": string,
+"detail": string, "line": number, "endLine": number}]}. "title" is under 80 characters; "detail"
+says what is wrong and why it matters in one or two sentences. "line" and "endLine" must be line
+numbers shown in the input that contain the problem. Never cite lines you were not shown.`,
+  }),
   /** Phase 9's live check. */
   projectOverview: definePrompt({
     id: 'project_overview',

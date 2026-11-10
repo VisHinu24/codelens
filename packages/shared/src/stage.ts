@@ -23,6 +23,7 @@ export const STAGE_MODULES: Readonly<Partial<Record<StageName, readonly Pipeline
   setup: ['M3'],
   runtime: ['M3a', 'M4'],
   api_test: ['M5'],
+  quality_review: ['M7'],
 };
 
 /** Stages a re-run with new env values reuses; everything from runtime on runs again. */

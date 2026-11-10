@@ -11,6 +11,7 @@ import { createApiTestStage } from './api-test';
 import { createIngestStage, evaluationWorkDir } from './ingest';
 import { createPipelineWorker, DEFAULT_WORKER_CONCURRENCY, type StageHandlers } from './pipeline';
 import { createRuntimeStage } from './runtime';
+import { createReviewStage } from './review';
 import { createSetupStage } from './setup';
 import { stubHandlers } from './stages';
 import { createStaticAnalysisStage } from './static-analysis';
@@ -54,6 +55,7 @@ const handlers: StageHandlers = {
   runtime: createRuntimeStage({ workRoot: env.WORK_DIR, sandbox, limiter, secrets }),
   api_test: createApiTestStage({ workRoot: env.WORK_DIR }),
   understanding: createUnderstandingStage({ workRoot: env.WORK_DIR, ai }),
+  quality_review: createReviewStage({ workRoot: env.WORK_DIR, ai }),
 };
 
 const worker = createPipelineWorker({

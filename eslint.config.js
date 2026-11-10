@@ -10,6 +10,8 @@ export default tseslint.config(
       '**/dist/**',
       '**/coverage/**',
       'benchmark/workdir/**',
+      // Other Claude Code sessions' worktrees (their own checkout of this repo).
+      '.claude/worktrees/**',
       // Student-style projects the boot tests run (one is broken on purpose).
       'tests/sandbox/fixtures/boot/**',
     ],

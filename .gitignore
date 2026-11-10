@@ -9,6 +9,9 @@ coverage/
 .env.*
 !.env.example
 
+# Other Claude Code sessions' worktrees
+.claude/worktrees/
+
 # Benchmark clones and run output
 benchmark/workdir/
 benchmark/results/

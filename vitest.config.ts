@@ -7,6 +7,7 @@ export default defineConfig({
       '**/node_modules/**',
       '**/dist/**',
       'benchmark/workdir/**',
+      '.claude/worktrees/**',
       '**/*.int.test.ts',
       'tests/sandbox/**',
     ],

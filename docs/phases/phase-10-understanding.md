@@ -70,7 +70,7 @@ Frontend vs backend comes from the manifest's folders; when one sits inside the 
 
 If the AI is off (no provider) or a call fails, the stage still completes with every computed part; the summary and naming say `skipped` or `failed` with the reason, and features keep their derived names ("Product", "Authentication").
 
-**Stage `understanding` (worker)**: reads the manifest, import graph, functions, all earlier evidence, the API plan (models per route) and the M5 results; runs the above; saves `ai/understanding.json`, `ai/architecture.mmd`, `ai/er.mmd`, `ai/api-table.md` and `ai/usage.json` (tokens and cost); writes the feature map to Postgres (`Feature` rows, each with the `Endpoint` rows it owns; replaced on re-run, via the new `ctx.saveFeatureMap`). The AI cache key uses the commit SHA, or a hash of all file contents for zip uploads.
+**Stage `understanding` (worker)**: reads the manifest, import graph, functions, all earlier evidence, the API plan (models per route) and the M5 results; runs the above; saves `ai/understanding.json`, `ai/architecture.mmd`, `ai/er.mmd`, `ai/api-table.md` and `ai/understanding-usage.json` (tokens and cost); writes the feature map to Postgres (`Feature` rows, each with the `Endpoint` rows it owns; replaced on re-run, via the new `ctx.saveFeatureMap`). The AI cache key uses the commit SHA, or a hash of all file contents for zip uploads.
 
 ---
 

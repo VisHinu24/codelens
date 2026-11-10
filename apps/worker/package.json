@@ -10,7 +10,8 @@
     "./static-analysis": "./src/static-analysis.ts",
     "./setup": "./src/setup.ts",
     "./runtime": "./src/runtime.ts",
-    "./understanding": "./src/understanding.ts"
+    "./understanding": "./src/understanding.ts",
+    "./review": "./src/review.ts"
   },
   "scripts": {
     "dev": "node --watch --env-file-if-exists=../../.env --import tsx src/index.ts",
@@ -21,6 +22,7 @@
     "@codelens/ai": "*",
     "@codelens/analyzers": "*",
     "@codelens/db": "*",
+    "@codelens/review": "*",
     "@codelens/runtime": "*",
     "@codelens/sandbox": "*",
     "@codelens/server": "*",

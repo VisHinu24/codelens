@@ -4,5 +4,6 @@ coverage
 package-lock.json
 packages/db/prisma/migrations
 benchmark/workdir
+.claude/worktrees
 docs/PRD.md
 tests/sandbox/fixtures/boot/tier4-broken

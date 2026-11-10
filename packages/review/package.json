@@ -1,0 +1,18 @@
+{
+  "name": "@codelens/review",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "M7: AI quality review of the riskiest files against a checklist, plus similarity to common tutorials. Informational only, never scored.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "dependencies": {
+    "@codelens/ai": "*",
+    "@codelens/shared": "*",
+    "@codelens/understanding": "*"
+  }
+}

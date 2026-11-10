@@ -2,32 +2,15 @@
  * M6 understanding stage: architecture summary, feature map and diagrams. The computed parts
  * always run; the AI parts (summary, feature names) run when an AI provider is configured, go
  * through the evidence validator, and are cached per commit. Saves `ai/understanding.json`,
- * the diagrams, `ai/usage.json` (tokens and cost), and the feature map in Postgres.
+ * the diagrams, `ai/understanding-usage.json` (tokens and cost), and the feature map in Postgres.
  */
-import {
-  createAiRun,
-  providerFromConfig,
-  storageCache,
-  type AiConfig,
-  type AiRun,
-} from '@codelens/ai';
+import type { AiConfig } from '@codelens/ai';
 import { apiPlan, type ApiResult } from '@codelens/runtime';
-import { aiCachePrefix, ProjectManifestSchema, type Evidence } from '@codelens/shared';
-import {
-  understand,
-  type Feature,
-  type FunctionInfo,
-  type RouteRun,
-} from '@codelens/understanding';
-import { createHash } from 'node:crypto';
-import type { FeatureRecord, StageContext, StageHandler } from './pipeline';
+import { ProjectManifestSchema, type Evidence } from '@codelens/shared';
+import { understand, type Feature, type RouteRun } from '@codelens/understanding';
+import { aiSession, readOptional, readSources, readStaticOutputs, usageOf } from './ai-session';
+import type { FeatureRecord, StageHandler } from './pipeline';
 import { loadProject } from './source';
-
-const SOURCE = /\.(c|m)?(j|t)sx?$/;
-
-async function readOptional<T>(ctx: StageContext, key: string): Promise<T | null> {
-  return (await ctx.storage.exists(key)) ? ctx.storage.getJson<T>(key) : null;
-}
 
 const ENDPOINT_STATUS = { pass: 'passed', fail: 'failed' } as const;
 
@@ -59,27 +42,9 @@ export function createUnderstandingStage(opts: { workRoot: string; ai: AiConfig 
   return async (ctx) => {
     const manifest = ProjectManifestSchema.parse(await ctx.storage.getJson(ctx.keys.manifest));
     const { tree } = await loadProject(ctx, opts.workRoot, manifest);
+    const { lineCounts, texts, contentHash } = await readSources(tree);
+    const { importGraph, functions } = await readStaticOutputs(ctx);
 
-    // Line counts for the validator, source text for page → route links, and a content hash
-    // for the AI cache when there is no commit (zip uploads).
-    const lineCounts = new Map<string, number>();
-    const texts = new Map<string, string>();
-    const hash = createHash('sha256');
-    for (const file of tree.files) {
-      const text = await tree.read(file);
-      if (text === null) continue;
-      lineCounts.set(file, text.length === 0 ? 0 : text.split('\n').length);
-      if (SOURCE.test(file)) texts.set(file, text);
-      hash.update(file).update('\u0000').update(text).update('\u0000');
-    }
-
-    const importGraph =
-      (await readOptional<Record<string, string[]>>(
-        ctx,
-        ctx.keys.staticFile('import-graph.json'),
-      )) ?? {};
-    const functions =
-      (await readOptional<FunctionInfo[]>(ctx, ctx.keys.astIndex('functions.json'))) ?? [];
     const evidence: Evidence[] = [];
     for (const key of [
       ctx.keys.staticFile('evidence.json'),
@@ -98,20 +63,7 @@ export function createUnderstandingStage(opts: { workRoot: string; ai: AiConfig 
       latencyMs: r.latencyMs,
     }));
 
-    let run: AiRun | null = null;
-    let maxInputPerCall = 0;
-    if (opts.ai.provider !== 'none') {
-      maxInputPerCall = opts.ai.maxInputPerCall;
-      run = createAiRun({
-        provider: providerFromConfig(opts.ai),
-        models: opts.ai.models,
-        commit: manifest.source.commitSha ?? `zip-${hash.digest('hex').slice(0, 40)}`,
-        cache: storageCache(ctx.storage, aiCachePrefix(ctx.orgId)),
-        runInputBudget: opts.ai.runInputBudget,
-        maxInputPerCall,
-      });
-    }
-
+    const session = aiSession(ctx, opts.ai, manifest, contentHash);
     const u = await understand(
       {
         manifest,
@@ -124,12 +76,10 @@ export function createUnderstandingStage(opts: { workRoot: string; ai: AiConfig 
         fileText: (f) => texts.get(f),
         evidence,
       },
-      run
-        ? { run, maxInputPerCall }
-        : { off: opts.ai.provider === 'none' ? opts.ai.reason : 'AI is off' },
+      session,
     );
 
-    const usage = run?.usage() ?? null;
+    const usage = usageOf(session);
     const artefacts: Record<string, string> = {
       understanding: await ctx.storage.putJson(ctx.keys.aiFile('understanding.json'), u),
       architectureDiagram: await ctx.storage.putText(
@@ -144,7 +94,11 @@ export function createUnderstandingStage(opts: { workRoot: string; ai: AiConfig 
     };
     if (u.diagrams.er)
       artefacts.erDiagram = await ctx.storage.putText(ctx.keys.aiFile('er.mmd'), u.diagrams.er);
-    if (usage) artefacts.usage = await ctx.storage.putJson(ctx.keys.aiFile('usage.json'), usage);
+    if (usage)
+      artefacts.usage = await ctx.storage.putJson(
+        ctx.keys.aiFile('understanding-usage.json'),
+        usage,
+      );
 
     await ctx.saveFeatureMap(u.features.map(toFeatureRecord));
     ctx.log.info(

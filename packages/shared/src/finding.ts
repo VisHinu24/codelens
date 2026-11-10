@@ -36,6 +36,17 @@ export const FindingSchema = z.object({
 });
 export type Finding = z.infer<typeof FindingSchema>;
 
+/**
+ * Whether a finding may count towards the score. Code-quality findings (M2 metrics, the M7 AI
+ * review) and similarity signals are informational: shown with severity and evidence, never
+ * scored (PRD M7). The scoring stage must filter with this.
+ */
+export function isScored(finding: Pick<Finding, 'category' | 'module'>): boolean {
+  return (
+    finding.module !== 'M7' && (SCORE_CATEGORIES as readonly string[]).includes(finding.category)
+  );
+}
+
 /** Returns evidence IDs a finding cites that don't exist in the bundle. Empty means valid. */
 export function findMissingEvidence(finding: Finding, bundle: EvidenceBundle): string[] {
   const known = new Set(bundle.items.map((item) => item.id));

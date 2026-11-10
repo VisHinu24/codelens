@@ -116,6 +116,8 @@ export class FindingsBuilder {
     title: string;
     detail: string;
     evidence: EvidenceId[];
+    /** `ai` for findings a model wrote (after the evidence validator kept them). */
+    source?: Finding['source'];
   }) {
     if (f.evidence.length === 0) return; // every finding must cite evidence
     const id = stableId('f', f.ruleId, ...f.evidence);
@@ -127,7 +129,7 @@ export class FindingsBuilder {
       title: f.title,
       detail: f.detail,
       evidence: f.evidence,
-      source: 'deterministic',
+      source: f.source ?? 'deterministic',
     });
   }
 
