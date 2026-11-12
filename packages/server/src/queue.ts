@@ -1,4 +1,10 @@
-import { QUEUE_NAMES, type EvaluationJob, type StageName } from '@codelens/shared';
+import {
+  QUEUE_NAMES,
+  VIVA_GRADING_QUEUE,
+  type EvaluationJob,
+  type StageName,
+  type VivaGradingJob,
+} from '@codelens/shared';
 import { Queue, type ConnectionOptions } from 'bullmq';
 
 /** Turns a redis:// or rediss:// URL into BullMQ connection options. */
@@ -52,4 +58,27 @@ export async function requeueStage(queue: EvaluationQueue, job: EvaluationJob) {
   const existing = await queue.getJob(stageJobId(job.evaluationId, job.stage));
   if (existing) await existing.remove();
   return enqueueStage(queue, job);
+}
+
+/** Live viva grading: one job per submitted session, run by the worker. */
+export function createVivaGradingQueue({ redisUrl, prefix, attempts = 3 }: QueueOptions) {
+  return new Queue<VivaGradingJob, void, 'grade'>(VIVA_GRADING_QUEUE, {
+    connection: redisConnection(redisUrl),
+    prefix,
+    defaultJobOptions: {
+      attempts,
+      // Rate limits on the free AI tier clear within a minute or two.
+      backoff: { type: 'exponential', delay: 30_000 },
+      removeOnComplete: { age: 24 * 3600, count: 5000 },
+      removeOnFail: { age: 7 * 24 * 3600 },
+    },
+  });
+}
+export type VivaGradingQueue = ReturnType<typeof createVivaGradingQueue>;
+
+/** Queues grading for a session; a finished or failed earlier job for it is replaced. */
+export async function enqueueVivaGrading(queue: VivaGradingQueue, job: VivaGradingJob) {
+  const existing = await queue.getJob(job.sessionId);
+  if (existing && !(await existing.isActive())) await existing.remove();
+  return queue.add('grade', job, { jobId: job.sessionId });
 }

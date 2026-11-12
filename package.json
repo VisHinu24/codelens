@@ -37,7 +37,8 @@
     "bench:ai": "node --env-file-if-exists=.env --import tsx benchmark/ai.ts",
     "bench:understanding": "node --env-file-if-exists=.env --import tsx benchmark/understanding.ts",
     "bench:review": "node --env-file-if-exists=.env --import tsx benchmark/review.ts",
-    "review:references": "tsx benchmark/references.ts"
+    "review:references": "tsx benchmark/references.ts",
+    "bench:viva": "node --env-file-if-exists=.env --import tsx benchmark/viva.ts"
   },
   "devDependencies": {
     "@codelens/ai": "*",
@@ -46,6 +47,7 @@
     "@codelens/db": "*",
     "@codelens/sandbox": "*",
     "@codelens/review": "*",
+    "@codelens/viva": "*",
     "@codelens/server": "*",
     "@codelens/setup": "*",
     "@codelens/shared": "*",

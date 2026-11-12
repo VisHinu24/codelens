@@ -85,10 +85,6 @@ describe('pipeline', () => {
     expect(view.stages.map((s) => s.name)).toEqual([...STAGES]);
 
     for (const s of view.stages) {
-      if (s.name === 'viva') {
-        expect(s.state).toBe('skipped');
-        continue;
-      }
       expect(s.state).toBe('completed');
       expect(s.durationMs).toBeGreaterThanOrEqual(0);
       // Artefact key is stored in Postgres and the object exists in S3.

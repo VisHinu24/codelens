@@ -77,6 +77,23 @@ enum Difficulty {
   hard
 }
 
+enum VivaKind {
+  what
+  why
+  what_if
+}
+
+/// created → open (student started the timer) → submitted → graded (or grading_failed).
+/// cancelled when the evaluator replaces it with a new session.
+enum VivaSessionStatus {
+  created
+  open
+  submitted
+  graded
+  grading_failed
+  cancelled
+}
+
 model Organization {
   id          String       @id @default(cuid())
   name        String
@@ -99,6 +116,7 @@ model User {
   role           UserRole
   createdAt      DateTime     @default(now())
   scoreOverrides Score[]
+  vivaOverrides  VivaQuestion[]
 
   @@index([orgId])
 }
@@ -183,6 +201,7 @@ model Evaluation {
   features      Feature[]
   scores        Score[]
   vivaQuestions VivaQuestion[]
+  vivaSessions  VivaSession[]
 
   @@index([submissionId])
   @@index([status])
@@ -267,8 +286,46 @@ model VivaQuestion {
   /// SourceRef of the code the question targets.
   codeRef        Json
   difficulty     Difficulty
+  kind           VivaKind   @default(what)
+  /// Where the code sits in the app (feature, route, file), shown to the student with the question.
+  context        String     @default("")
+  /// Numbered code around codeRef, kept for grading (the source is deleted after the run).
+  code           String     @default("")
   studentAnswer  String?
+  answeredAt     DateTime?
+  /// Grade in use, 0–1: the evaluator's override when there is one, else the AI grade.
   grade          Float?
+  aiGrade        Float?
+  /// correct / partial / incorrect / no_answer
+  aiVerdict      String?
+  aiFeedback     String?
+  gradedAt       DateTime?
+  overriddenById String?
+  overriddenBy   User?      @relation(fields: [overriddenById], references: [id], onDelete: SetNull)
+  overrideGrade  Float?
+  overrideNote   String?
+  overriddenAt   DateTime?
+
+  @@unique([evaluationId, position])
+  @@index([evaluationId])
+}
+
+/// A timed live viva. The student opens it with a secret link; only the link's hash is stored.
+model VivaSession {
+  id           String            @id @default(cuid())
+  evaluationId String
+  evaluation   Evaluation        @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  tokenHash    String            @unique
+  timeLimitSec Int
+  status       VivaSessionStatus @default(created)
+  createdAt    DateTime          @default(now())
+  /// The link stops working if it isn't opened by then.
+  expiresAt    DateTime
+  startedAt    DateTime?
+  deadlineAt   DateTime?
+  submittedAt  DateTime?
+  gradedAt     DateTime?
+  gradingError String?
 
   @@index([evaluationId])
 }

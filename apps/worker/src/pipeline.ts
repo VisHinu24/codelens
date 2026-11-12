@@ -45,6 +45,19 @@ export type StageContext = {
   saveFindings: (module: PipelineModule, findings: Finding[]) => Promise<void>;
   /** Replaces the evaluation's feature map: features and the endpoints they own (M6). */
   saveFeatureMap: (features: FeatureRecord[]) => Promise<void>;
+  /** Replaces the evaluation's viva questions (M8); its sessions, answers and grades go with them. */
+  saveVivaQuestions: (questions: VivaQuestionRecord[]) => Promise<void>;
+};
+
+export type VivaQuestionRecord = {
+  position: number;
+  kind: 'what' | 'why' | 'what_if';
+  difficulty: 'easy' | 'medium' | 'hard';
+  question: string;
+  expectedAnswer: string;
+  codeRef: { file: string; line: number; endLine: number };
+  context: string;
+  code: string;
 };
 
 export type EndpointRecord = {
@@ -215,6 +228,25 @@ export async function processStageJob(deps: PipelineDeps, job: Job<EvaluationJob
               detail: f.detail.slice(0, 5000),
               evidence: f.evidence,
               source: f.source,
+            })),
+          }),
+        ]);
+      },
+      saveVivaQuestions: async (questions) => {
+        await deps.prisma.$transaction([
+          deps.prisma.vivaSession.deleteMany({ where: { evaluationId } }),
+          deps.prisma.vivaQuestion.deleteMany({ where: { evaluationId } }),
+          deps.prisma.vivaQuestion.createMany({
+            data: questions.map((q) => ({
+              evaluationId,
+              position: q.position,
+              kind: q.kind,
+              difficulty: q.difficulty,
+              question: q.question.slice(0, 1000),
+              expectedAnswer: q.expectedAnswer.slice(0, 3000),
+              codeRef: q.codeRef,
+              context: q.context.slice(0, 1000),
+              code: q.code.slice(0, 20_000),
             })),
           }),
         ]);

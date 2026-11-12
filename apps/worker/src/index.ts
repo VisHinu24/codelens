@@ -16,6 +16,7 @@ import { createSetupStage } from './setup';
 import { stubHandlers } from './stages';
 import { createStaticAnalysisStage } from './static-analysis';
 import { createUnderstandingStage } from './understanding';
+import { createVivaGradingWorker, createVivaStage } from './viva';
 
 const env = parseEnv(
   ServerEnvSchema.extend({
@@ -56,6 +57,7 @@ const handlers: StageHandlers = {
   api_test: createApiTestStage({ workRoot: env.WORK_DIR }),
   understanding: createUnderstandingStage({ workRoot: env.WORK_DIR, ai }),
   quality_review: createReviewStage({ workRoot: env.WORK_DIR, ai }),
+  viva: createVivaStage({ workRoot: env.WORK_DIR, ai }),
 };
 
 const worker = createPipelineWorker({
@@ -91,6 +93,17 @@ worker.on('ready', () =>
 );
 worker.on('error', (err) => logger.error({ err }, 'worker error'));
 
+// Live viva answers are graded on their own queue, one session at a time.
+const vivaWorker = createVivaGradingWorker({
+  deps: { prisma, storage, logger, ai },
+  redisUrl: env.REDIS_URL,
+  prefix: env.QUEUE_PREFIX,
+});
+vivaWorker.on('failed', (job, err) =>
+  logger.warn({ err, vivaSessionId: job?.data.sessionId }, 'viva grading attempt failed'),
+);
+vivaWorker.on('error', (err) => logger.error({ err }, 'viva worker error'));
+
 // Crash safety: remove sandboxes a previous (crashed) worker left behind, now and every 5 minutes.
 const reap = () =>
   reapSandboxes(sandbox.docker)
@@ -101,5 +114,6 @@ setInterval(reap, 5 * 60_000).unref();
 
 onShutdown(
   () => worker.close(),
+  () => vivaWorker.close(),
   () => prisma.$disconnect(),
 );

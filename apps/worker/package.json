@@ -11,7 +11,8 @@
     "./setup": "./src/setup.ts",
     "./runtime": "./src/runtime.ts",
     "./understanding": "./src/understanding.ts",
-    "./review": "./src/review.ts"
+    "./review": "./src/review.ts",
+    "./viva": "./src/viva.ts"
   },
   "scripts": {
     "dev": "node --watch --env-file-if-exists=../../.env --import tsx src/index.ts",
@@ -29,6 +30,7 @@
     "@codelens/setup": "*",
     "@codelens/shared": "*",
     "@codelens/understanding": "*",
+    "@codelens/viva": "*",
     "bullmq": "^5.50.0",
     "zod": "^4.0.0"
   }
