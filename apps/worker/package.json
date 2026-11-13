@@ -12,7 +12,8 @@
     "./runtime": "./src/runtime.ts",
     "./understanding": "./src/understanding.ts",
     "./review": "./src/review.ts",
-    "./viva": "./src/viva.ts"
+    "./viva": "./src/viva.ts",
+    "./scoring": "./src/scoring.ts"
   },
   "scripts": {
     "dev": "node --watch --env-file-if-exists=../../.env --import tsx src/index.ts",
@@ -25,6 +26,7 @@
     "@codelens/db": "*",
     "@codelens/review": "*",
     "@codelens/runtime": "*",
+    "@codelens/scoring": "*",
     "@codelens/sandbox": "*",
     "@codelens/server": "*",
     "@codelens/setup": "*",

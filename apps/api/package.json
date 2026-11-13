@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@codelens/db": "*",
+    "@codelens/scoring": "*",
     "@codelens/server": "*",
     "@codelens/shared": "*",
     "bullmq": "^5.50.0",

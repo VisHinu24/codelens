@@ -130,6 +130,7 @@ export class FindingsBuilder {
       detail: f.detail,
       evidence: f.evidence,
       source: f.source ?? 'deterministic',
+      ruleId: f.ruleId,
     });
   }
 

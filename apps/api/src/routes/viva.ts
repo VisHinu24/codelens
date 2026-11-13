@@ -6,6 +6,7 @@
  * AI grading in the worker. The student never sees expected answers or grades.
  */
 import type { Prisma, PrismaClient, VivaQuestion, VivaSession } from '@codelens/db';
+import { rescore } from '@codelens/scoring';
 import { enqueueVivaGrading, type Logger, type VivaGradingQueue } from '@codelens/server';
 import {
   CreateVivaSessionSchema,
@@ -219,6 +220,8 @@ export function vivaRouters(deps: VivaRouteDeps) {
     });
     const results = await prisma.$transaction([...ops, create]);
     const session = results.at(-1) as VivaSession;
+    // A replaced session drops the old grades, so the viva leaves the score until regraded.
+    if (active) await rescore(prisma, id);
     // The token is shown once; only its hash is stored.
     res.status(201).json({ ...sessionView(session), token, studentPath: `/viva/${token}` });
   });
@@ -249,6 +252,7 @@ export function vivaRouters(deps: VivaRouteDeps) {
               grade: body.grade,
             },
     });
+    await rescore(prisma, id);
     res.json({
       id: updated.id,
       grade: updated.grade,

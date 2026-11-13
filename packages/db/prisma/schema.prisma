@@ -105,34 +105,37 @@ model Organization {
   cohorts     Cohort[]
   rubrics     Rubric[]
   submissions Submission[]
+  auditLogs   AuditLog[]
 }
 
 model User {
-  id             String       @id @default(cuid())
+  id             String         @id @default(cuid())
   orgId          String
-  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  email          String       @unique
+  org            Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  email          String         @unique
   name           String?
   role           UserRole
-  createdAt      DateTime     @default(now())
+  createdAt      DateTime       @default(now())
   scoreOverrides Score[]
   vivaOverrides  VivaQuestion[]
+  auditLogs      AuditLog[]
 
   @@index([orgId])
 }
 
 /// Default CodeLens rubric + per-org custom rubrics. Weights: { [ScoreCategory]: number }.
 model Rubric {
-  id         String       @id @default(cuid())
-  orgId      String
-  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  name       String
-  weights    Json
-  thresholds Json
-  version    Int          @default(1)
-  isDefault  Boolean      @default(false)
-  createdAt  DateTime     @default(now())
-  cohorts    Cohort[]
+  id          String       @id @default(cuid())
+  orgId       String
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name        String
+  weights     Json
+  thresholds  Json
+  version     Int          @default(1)
+  isDefault   Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+  cohorts     Cohort[]
+  evaluations Evaluation[]
 
   @@unique([orgId, name, version])
 }
@@ -202,6 +205,16 @@ model Evaluation {
   scores        Score[]
   vivaQuestions VivaQuestion[]
   vivaSessions  VivaSession[]
+  /// Rubric chosen for this evaluation; null means the cohort's, else the org default, else CodeLens's.
+  rubricId      String?
+  rubric        Rubric?          @relation(fields: [rubricId], references: [id], onDelete: SetNull)
+  /// Weighted total (0-100) and band, kept in step with the Score rows (M9).
+  scoreTotal    Float?
+  scoreBand     String?
+  /// Rubric snapshot, deterministic share, excluded categories and red flags of the last scoring.
+  scoreSummary  Json?
+  scoredAt      DateTime?
+  auditLogs     AuditLog[]
 
   @@index([submissionId])
   @@index([status])
@@ -219,6 +232,8 @@ model Finding {
   detail       String
   evidence     Json
   source       FindingSource
+  /// Rule that produced it (e.g. committed-env-file); null for findings stored before Phase 13.
+  ruleId       String?
   createdAt    DateTime      @default(now())
 
   @@index([evaluationId])
@@ -264,10 +279,23 @@ model Score {
   evaluationId   String
   evaluation     Evaluation    @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
   category       ScoreCategory
+  /// Computed raw score 0-100 (after hard gates).
   raw            Float
+  /// False when the category doesn't apply to the run (no viva): excluded, weights rescaled.
+  applicable     Boolean       @default(true)
+  /// Counted in the total (applicable or overridden, with a positive weight).
+  included       Boolean       @default(true)
+  /// deterministic | ai | evaluator
+  source         String        @default("deterministic")
+  /// Weight out of 100 after rescaling, and raw (or override) × weight / 100.
   weight         Float
   weighted       Float
   rubricVersion  Int
+  /// Metrics, formula parts, deductions, gate and evidence links (CategoryResult).
+  details        Json          @default("{}")
+  computedAt     DateTime      @default(now())
+  /// Evaluator override of the raw score, with a mandatory note (audited).
+  overrideRaw    Float?
   overriddenById String?
   overriddenBy   User?         @relation(fields: [overriddenById], references: [id], onDelete: SetNull)
   overrideNote   String?
@@ -327,5 +355,27 @@ model VivaSession {
   gradedAt     DateTime?
   gradingError String?
 
+  @@index([evaluationId])
+}
+
+/// Who changed a score and how (PRD: overrides are audited). actorId stays null until sign-in exists.
+model AuditLog {
+  id           String       @id @default(cuid())
+  orgId        String
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  evaluationId String?
+  evaluation   Evaluation?  @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  actorId      String?
+  actor        User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  /// e.g. score.override, score.override_removed, score.rubric_changed
+  action       String
+  /// What changed, e.g. the category.
+  target       String?
+  before       Json?
+  after        Json?
+  note         String?
+  createdAt    DateTime     @default(now())
+
+  @@index([orgId, createdAt])
   @@index([evaluationId])
 }

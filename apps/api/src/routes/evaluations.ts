@@ -90,6 +90,15 @@ function toView(evaluation: Evaluation & { submission: Submission }): Evaluation
         ? evaluation.finishedAt.getTime() - evaluation.startedAt.getTime()
         : null,
     rerunOf: evaluation.rerunOfId,
+    score:
+      evaluation.scoreTotal !== null && evaluation.scoreBand
+        ? {
+            total: evaluation.scoreTotal,
+            band: evaluation.scoreBand,
+            redFlags:
+              (evaluation.scoreSummary as { redFlags?: unknown[] } | null)?.redFlags?.length ?? 0,
+          }
+        : null,
     stages: STAGES.map((name) => {
       const status = statuses[name];
       return status

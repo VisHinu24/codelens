@@ -4,6 +4,7 @@
  * queue, after the student submits: each answer is scored against the expected answer and the
  * code, and the evaluator can override any grade (the API keeps an override over a re-grade).
  */
+import { rescore } from '@codelens/scoring';
 import {
   createAiRun,
   providerFromConfig,
@@ -223,6 +224,9 @@ export async function processVivaGradingJob(
     where: { id: session.id },
     data: { status: 'graded', gradedAt, gradingError: null },
   });
+  // The viva now counts in the score (Understanding), with the weights rescaled back.
+  const summary = await rescore(deps.prisma, session.evaluationId);
+  if (summary) log.info({ total: summary.total, band: summary.band }, 'rescored with the viva');
 }
 
 export function createVivaGradingWorker(opts: {

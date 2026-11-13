@@ -12,6 +12,7 @@ import { createIngestStage, evaluationWorkDir } from './ingest';
 import { createPipelineWorker, DEFAULT_WORKER_CONCURRENCY, type StageHandlers } from './pipeline';
 import { createRuntimeStage } from './runtime';
 import { createReviewStage } from './review';
+import { createScoringStage } from './scoring';
 import { createSetupStage } from './setup';
 import { stubHandlers } from './stages';
 import { createStaticAnalysisStage } from './static-analysis';
@@ -58,6 +59,7 @@ const handlers: StageHandlers = {
   understanding: createUnderstandingStage({ workRoot: env.WORK_DIR, ai }),
   quality_review: createReviewStage({ workRoot: env.WORK_DIR, ai }),
   viva: createVivaStage({ workRoot: env.WORK_DIR, ai }),
+  scoring: createScoringStage({ prisma, workRoot: env.WORK_DIR }),
 };
 
 const worker = createPipelineWorker({

@@ -1,18 +1,22 @@
 import { STAGES } from '@codelens/shared';
 import { useEffect, useState } from 'react';
+import { EvaluatorScore } from './score/EvaluatorScore';
+import './score/score.css';
 import { EvaluatorViva } from './viva/EvaluatorViva';
 import { StudentViva } from './viva/StudentViva';
 import './viva/viva.css';
 
 type Health = { database: 'ok' | 'down'; manifestSchemaVersion: number };
 
-// Placeholder shell with the viva pages; the real report UI and routing are Phase 14.
+// Placeholder shell with the viva and score pages; the real report UI and routing are Phase 14.
 export function App() {
   const path = window.location.pathname;
   const student = /^\/viva\/([A-Za-z0-9_-]{43})\/?$/.exec(path);
   if (student) return <StudentViva token={student[1]!} />;
   const evaluator = /^\/evaluations\/([a-z0-9]{20,32})\/viva\/?$/.exec(path);
   if (evaluator) return <EvaluatorViva id={evaluator[1]!} />;
+  const score = /^\/evaluations\/([a-z0-9]{20,32})\/score\/?$/.exec(path);
+  if (score) return <EvaluatorScore id={score[1]!} />;
   return <Home />;
 }
 

@@ -33,6 +33,8 @@ export const FindingSchema = z.object({
   /** Every finding must point at evidence (PRD: 100% evidence coverage). */
   evidence: z.array(EvidenceIdSchema).min(1),
   source: FindingSourceSchema,
+  /** The rule that produced it (e.g. `committed-env-file`); scoring groups and flags by it. */
+  ruleId: z.string().optional(),
 });
 export type Finding = z.infer<typeof FindingSchema>;
 

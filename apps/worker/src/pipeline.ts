@@ -228,6 +228,7 @@ export async function processStageJob(deps: PipelineDeps, job: Job<EvaluationJob
               detail: f.detail.slice(0, 5000),
               evidence: f.evidence,
               source: f.source,
+              ruleId: f.ruleId ?? null,
             })),
           }),
         ]);
