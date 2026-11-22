@@ -941,6 +941,28 @@
       "packageManager": "pnpm",
       "knownIssues": [],
       "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "srivignesh-slotwizard",
+      "repoUrl": "https://github.com/SriVignesh-Space/SlotWizard-Project",
+      "commit": "a0a0856dc9ee7fb360d32a4431dfab213d0ce84a",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "notes": "Given by the user as a project that works",
+      "labelledBy": "claude (from file tree + package.json, not run)"
+    },
+    {
+      "id": "vishinu24-slotwizard",
+      "repoUrl": "https://github.com/VisHinu24/SlotWizard-Project",
+      "commit": "69ab81567385fb19a869c78f762b142e40ece7f6",
+      "origin": "student",
+      "layout": "split_folders",
+      "packageManager": "npm",
+      "knownIssues": [],
+      "notes": "Updated SlotWizard (branch feat/neo-brutalist-theme: scheduler v2, tests, new theme); given by the user",
+      "labelledBy": "claude (from file tree + package.json, not run)"
     }
   ]
 }

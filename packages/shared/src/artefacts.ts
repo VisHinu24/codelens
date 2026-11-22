@@ -22,11 +22,16 @@ export const artefactKeys = (orgId: string, evaluationId: string) => {
     runtimeFile: (name: string) => `${root}/runtime/${name}`,
     /** Static analysis outputs (report, findings, evidence, ...). */
     staticFile: (name: string) => `${root}/static/${name}`,
+    /** AI stage outputs (validated claims, rejected claims, `usage.json` with tokens and cost). */
+    aiFile: (name: string) => `${root}/ai/${name}`,
     /** Raw output of one pipeline stage. */
     stageResult: (stage: string) => `${root}/stages/${stage}.json`,
   };
 };
 export type ArtefactKeys = ReturnType<typeof artefactKeys>;
+
+/** LLM replies cached per commit, shared by every evaluation of the org (`<prefix><commit>/<hash>.json`). */
+export const aiCachePrefix = (orgId: string) => `${orgId}/ai-cache/`;
 
 /** Uploaded zips belong to the submission (re-runs reuse them), not to one evaluation. */
 export const submissionZipKey = (orgId: string, uploadId: string) =>

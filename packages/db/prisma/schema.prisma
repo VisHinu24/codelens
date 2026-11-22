@@ -77,6 +77,23 @@ enum Difficulty {
   hard
 }
 
+enum VivaKind {
+  what
+  why
+  what_if
+}
+
+/// created → open (student started the timer) → submitted → graded (or grading_failed).
+/// cancelled when the evaluator replaces it with a new session.
+enum VivaSessionStatus {
+  created
+  open
+  submitted
+  graded
+  grading_failed
+  cancelled
+}
+
 model Organization {
   id          String       @id @default(cuid())
   name        String
@@ -88,33 +105,37 @@ model Organization {
   cohorts     Cohort[]
   rubrics     Rubric[]
   submissions Submission[]
+  auditLogs   AuditLog[]
 }
 
 model User {
-  id             String       @id @default(cuid())
+  id             String         @id @default(cuid())
   orgId          String
-  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  email          String       @unique
+  org            Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  email          String         @unique
   name           String?
   role           UserRole
-  createdAt      DateTime     @default(now())
+  createdAt      DateTime       @default(now())
   scoreOverrides Score[]
+  vivaOverrides  VivaQuestion[]
+  auditLogs      AuditLog[]
 
   @@index([orgId])
 }
 
 /// Default CodeLens rubric + per-org custom rubrics. Weights: { [ScoreCategory]: number }.
 model Rubric {
-  id         String       @id @default(cuid())
-  orgId      String
-  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  name       String
-  weights    Json
-  thresholds Json
-  version    Int          @default(1)
-  isDefault  Boolean      @default(false)
-  createdAt  DateTime     @default(now())
-  cohorts    Cohort[]
+  id          String       @id @default(cuid())
+  orgId       String
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name        String
+  weights     Json
+  thresholds  Json
+  version     Int          @default(1)
+  isDefault   Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+  cohorts     Cohort[]
+  evaluations Evaluation[]
 
   @@unique([orgId, name, version])
 }
@@ -183,6 +204,17 @@ model Evaluation {
   features      Feature[]
   scores        Score[]
   vivaQuestions VivaQuestion[]
+  vivaSessions  VivaSession[]
+  /// Rubric chosen for this evaluation; null means the cohort's, else the org default, else CodeLens's.
+  rubricId      String?
+  rubric        Rubric?          @relation(fields: [rubricId], references: [id], onDelete: SetNull)
+  /// Weighted total (0-100) and band, kept in step with the Score rows (M9).
+  scoreTotal    Float?
+  scoreBand     String?
+  /// Rubric snapshot, deterministic share, excluded categories and red flags of the last scoring.
+  scoreSummary  Json?
+  scoredAt      DateTime?
+  auditLogs     AuditLog[]
 
   @@index([submissionId])
   @@index([status])
@@ -200,6 +232,8 @@ model Finding {
   detail       String
   evidence     Json
   source       FindingSource
+  /// Rule that produced it (e.g. committed-env-file); null for findings stored before Phase 13.
+  ruleId       String?
   createdAt    DateTime      @default(now())
 
   @@index([evaluationId])
@@ -245,10 +279,23 @@ model Score {
   evaluationId   String
   evaluation     Evaluation    @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
   category       ScoreCategory
+  /// Computed raw score 0-100 (after hard gates).
   raw            Float
+  /// False when the category doesn't apply to the run (no viva): excluded, weights rescaled.
+  applicable     Boolean       @default(true)
+  /// Counted in the total (applicable or overridden, with a positive weight).
+  included       Boolean       @default(true)
+  /// deterministic | ai | evaluator
+  source         String        @default("deterministic")
+  /// Weight out of 100 after rescaling, and raw (or override) × weight / 100.
   weight         Float
   weighted       Float
   rubricVersion  Int
+  /// Metrics, formula parts, deductions, gate and evidence links (CategoryResult).
+  details        Json          @default("{}")
+  computedAt     DateTime      @default(now())
+  /// Evaluator override of the raw score, with a mandatory note (audited).
+  overrideRaw    Float?
   overriddenById String?
   overriddenBy   User?         @relation(fields: [overriddenById], references: [id], onDelete: SetNull)
   overrideNote   String?
@@ -267,8 +314,68 @@ model VivaQuestion {
   /// SourceRef of the code the question targets.
   codeRef        Json
   difficulty     Difficulty
+  kind           VivaKind   @default(what)
+  /// Where the code sits in the app (feature, route, file), shown to the student with the question.
+  context        String     @default("")
+  /// Numbered code around codeRef, kept for grading (the source is deleted after the run).
+  code           String     @default("")
   studentAnswer  String?
+  answeredAt     DateTime?
+  /// Grade in use, 0–1: the evaluator's override when there is one, else the AI grade.
   grade          Float?
+  aiGrade        Float?
+  /// correct / partial / incorrect / no_answer
+  aiVerdict      String?
+  aiFeedback     String?
+  gradedAt       DateTime?
+  overriddenById String?
+  overriddenBy   User?      @relation(fields: [overriddenById], references: [id], onDelete: SetNull)
+  overrideGrade  Float?
+  overrideNote   String?
+  overriddenAt   DateTime?
 
+  @@unique([evaluationId, position])
+  @@index([evaluationId])
+}
+
+/// A timed live viva. The student opens it with a secret link; only the link's hash is stored.
+model VivaSession {
+  id           String            @id @default(cuid())
+  evaluationId String
+  evaluation   Evaluation        @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  tokenHash    String            @unique
+  timeLimitSec Int
+  status       VivaSessionStatus @default(created)
+  createdAt    DateTime          @default(now())
+  /// The link stops working if it isn't opened by then.
+  expiresAt    DateTime
+  startedAt    DateTime?
+  deadlineAt   DateTime?
+  submittedAt  DateTime?
+  gradedAt     DateTime?
+  gradingError String?
+
+  @@index([evaluationId])
+}
+
+/// Who changed a score and how (PRD: overrides are audited). actorId stays null until sign-in exists.
+model AuditLog {
+  id           String       @id @default(cuid())
+  orgId        String
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  evaluationId String?
+  evaluation   Evaluation?  @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  actorId      String?
+  actor        User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  /// e.g. score.override, score.override_removed, score.rubric_changed
+  action       String
+  /// What changed, e.g. the category.
+  target       String?
+  before       Json?
+  after        Json?
+  note         String?
+  createdAt    DateTime     @default(now())
+
+  @@index([orgId, createdAt])
   @@index([evaluationId])
 }

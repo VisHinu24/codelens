@@ -9,7 +9,11 @@
     "./ingest": "./src/ingest.ts",
     "./static-analysis": "./src/static-analysis.ts",
     "./setup": "./src/setup.ts",
-    "./runtime": "./src/runtime.ts"
+    "./runtime": "./src/runtime.ts",
+    "./understanding": "./src/understanding.ts",
+    "./review": "./src/review.ts",
+    "./viva": "./src/viva.ts",
+    "./scoring": "./src/scoring.ts"
   },
   "scripts": {
     "dev": "node --watch --env-file-if-exists=../../.env --import tsx src/index.ts",
@@ -17,13 +21,18 @@
     "typecheck": "tsc -p . --noEmit"
   },
   "dependencies": {
+    "@codelens/ai": "*",
     "@codelens/analyzers": "*",
     "@codelens/db": "*",
+    "@codelens/review": "*",
     "@codelens/runtime": "*",
+    "@codelens/scoring": "*",
     "@codelens/sandbox": "*",
     "@codelens/server": "*",
     "@codelens/setup": "*",
     "@codelens/shared": "*",
+    "@codelens/understanding": "*",
+    "@codelens/viva": "*",
     "bullmq": "^5.50.0",
     "zod": "^4.0.0"
   }

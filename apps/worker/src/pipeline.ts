@@ -43,6 +43,40 @@ export type StageContext = {
   log: Logger;
   /** Replaces this module's findings for the evaluation (idempotent on re-runs). */
   saveFindings: (module: PipelineModule, findings: Finding[]) => Promise<void>;
+  /** Replaces the evaluation's feature map: features and the endpoints they own (M6). */
+  saveFeatureMap: (features: FeatureRecord[]) => Promise<void>;
+  /** Replaces the evaluation's viva questions (M8); its sessions, answers and grades go with them. */
+  saveVivaQuestions: (questions: VivaQuestionRecord[]) => Promise<void>;
+};
+
+export type VivaQuestionRecord = {
+  position: number;
+  kind: 'what' | 'why' | 'what_if';
+  difficulty: 'easy' | 'medium' | 'hard';
+  question: string;
+  expectedAnswer: string;
+  codeRef: { file: string; line: number; endLine: number };
+  context: string;
+  code: string;
+};
+
+export type EndpointRecord = {
+  method: string;
+  path: string;
+  handlerRef: { file: string; line?: number };
+  status: 'passed' | 'failed' | 'not_executed';
+  statusDetail: string | null;
+  latencyMs: number | null;
+};
+
+export type FeatureRecord = {
+  name: string;
+  description: string | null;
+  /** The page the feature starts from (path, component, file). */
+  pageRef: { path: string; component: string; file: string | null; line: number | null } | null;
+  models: string[];
+  status: 'worked' | 'failed' | 'not_tested';
+  endpoints: EndpointRecord[];
 };
 
 export type StageOutcome =
@@ -194,8 +228,57 @@ export async function processStageJob(deps: PipelineDeps, job: Job<EvaluationJob
               detail: f.detail.slice(0, 5000),
               evidence: f.evidence,
               source: f.source,
+              ruleId: f.ruleId ?? null,
             })),
           }),
+        ]);
+      },
+      saveVivaQuestions: async (questions) => {
+        await deps.prisma.$transaction([
+          deps.prisma.vivaSession.deleteMany({ where: { evaluationId } }),
+          deps.prisma.vivaQuestion.deleteMany({ where: { evaluationId } }),
+          deps.prisma.vivaQuestion.createMany({
+            data: questions.map((q) => ({
+              evaluationId,
+              position: q.position,
+              kind: q.kind,
+              difficulty: q.difficulty,
+              question: q.question.slice(0, 1000),
+              expectedAnswer: q.expectedAnswer.slice(0, 3000),
+              codeRef: q.codeRef,
+              context: q.context.slice(0, 1000),
+              code: q.code.slice(0, 20_000),
+            })),
+          }),
+        ]);
+      },
+      saveFeatureMap: async (features) => {
+        await deps.prisma.$transaction([
+          deps.prisma.endpoint.deleteMany({ where: { evaluationId } }),
+          deps.prisma.feature.deleteMany({ where: { evaluationId } }),
+          ...features.map((f) =>
+            deps.prisma.feature.create({
+              data: {
+                evaluationId,
+                name: f.name.slice(0, 200),
+                description: f.description?.slice(0, 2000) ?? null,
+                pageRef: f.pageRef ?? undefined,
+                models: f.models,
+                status: f.status,
+                endpoints: {
+                  create: f.endpoints.map((e) => ({
+                    evaluationId,
+                    method: e.method,
+                    path: e.path.slice(0, 1000),
+                    handlerRef: e.handlerRef,
+                    status: e.status,
+                    statusDetail: e.statusDetail?.slice(0, 1000) ?? null,
+                    latencyMs: e.latencyMs,
+                  })),
+                },
+              },
+            }),
+          ),
         ]);
       },
     });

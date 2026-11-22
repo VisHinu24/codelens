@@ -30,3 +30,27 @@ export const DEFAULT_RUBRIC = {
   weights: z.infer<typeof RubricWeightsSchema>;
   thresholds: z.infer<typeof RubricThresholdsSchema>;
 };
+
+/** PUT /evaluations/:id/score/rubric: weights for this evaluation (thresholds optional). */
+export const UpdateRubricSchema = z.strictObject({
+  weights: z.strictObject(
+    Object.fromEntries(
+      ScoreCategorySchema.options.map((c) => [c, z.number().min(0).max(100)]),
+    ) as Record<z.infer<typeof ScoreCategorySchema>, z.ZodNumber>,
+  ),
+  thresholds: RubricThresholdsSchema.refine(
+    (t) => t.excellent > t.good && t.good > t.average && t.average >= 0 && t.excellent <= 100,
+    'Thresholds must satisfy 100 >= excellent > good > average >= 0',
+  ).optional(),
+});
+
+export const ScoreCategoryParamsSchema = z.strictObject({
+  id: z.string().min(1),
+  category: ScoreCategorySchema,
+});
+
+/** PUT /evaluations/:id/score/categories/:category: set (raw 0-100) or remove (null); note required. */
+export const OverrideScoreSchema = z.strictObject({
+  raw: z.number().min(0).max(100).nullable(),
+  note: z.string().trim().min(5, 'Say why (at least 5 characters)').max(2000),
+});

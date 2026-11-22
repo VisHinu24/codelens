@@ -1,3 +1,4 @@
+import { aiConfigFromEnv } from '@codelens/ai';
 import { prisma } from '@codelens/db';
 import { reapSandboxes, sandboxConfigFromEnv, sandboxLimiter } from '@codelens/sandbox';
 import { createServerContext } from '@codelens/server';
@@ -10,9 +11,13 @@ import { createApiTestStage } from './api-test';
 import { createIngestStage, evaluationWorkDir } from './ingest';
 import { createPipelineWorker, DEFAULT_WORKER_CONCURRENCY, type StageHandlers } from './pipeline';
 import { createRuntimeStage } from './runtime';
+import { createReviewStage } from './review';
+import { createScoringStage } from './scoring';
 import { createSetupStage } from './setup';
 import { stubHandlers } from './stages';
 import { createStaticAnalysisStage } from './static-analysis';
+import { createUnderstandingStage } from './understanding';
+import { createVivaGradingWorker, createVivaStage } from './viva';
 
 const env = parseEnv(
   ServerEnvSchema.extend({
@@ -40,6 +45,8 @@ if (
   );
 }
 const limiter = sandboxLimiter(env.SANDBOX_MAX_CONCURRENT);
+// AI_PROVIDER / GROQ_API_KEY / ANTHROPIC_API_KEY; without a provider the AI parts are skipped.
+const ai = aiConfigFromEnv(process.env);
 
 // Real stages replace stubs phase by phase.
 const handlers: StageHandlers = {
@@ -49,6 +56,10 @@ const handlers: StageHandlers = {
   setup: createSetupStage({ workRoot: env.WORK_DIR, sandbox, limiter }),
   runtime: createRuntimeStage({ workRoot: env.WORK_DIR, sandbox, limiter, secrets }),
   api_test: createApiTestStage({ workRoot: env.WORK_DIR }),
+  understanding: createUnderstandingStage({ workRoot: env.WORK_DIR, ai }),
+  quality_review: createReviewStage({ workRoot: env.WORK_DIR, ai }),
+  viva: createVivaStage({ workRoot: env.WORK_DIR, ai }),
+  scoring: createScoringStage({ prisma, workRoot: env.WORK_DIR }),
 };
 
 const worker = createPipelineWorker({
@@ -74,6 +85,8 @@ worker.on('ready', () =>
     {
       queue: QUEUE_NAMES.evaluations,
       sandboxRuntime: sandbox.runtime ?? 'runc',
+      ai:
+        ai.provider === 'none' ? 'off' : `${ai.provider} (${ai.models.small}, ${ai.models.large})`,
       concurrency: env.WORKER_CONCURRENCY,
       workDir: env.WORK_DIR,
     },
@@ -81,6 +94,17 @@ worker.on('ready', () =>
   ),
 );
 worker.on('error', (err) => logger.error({ err }, 'worker error'));
+
+// Live viva answers are graded on their own queue, one session at a time.
+const vivaWorker = createVivaGradingWorker({
+  deps: { prisma, storage, logger, ai },
+  redisUrl: env.REDIS_URL,
+  prefix: env.QUEUE_PREFIX,
+});
+vivaWorker.on('failed', (job, err) =>
+  logger.warn({ err, vivaSessionId: job?.data.sessionId }, 'viva grading attempt failed'),
+);
+vivaWorker.on('error', (err) => logger.error({ err }, 'viva worker error'));
 
 // Crash safety: remove sandboxes a previous (crashed) worker left behind, now and every 5 minutes.
 const reap = () =>
@@ -92,5 +116,6 @@ setInterval(reap, 5 * 60_000).unref();
 
 onShutdown(
   () => worker.close(),
+  () => vivaWorker.close(),
   () => prisma.$disconnect(),
 );

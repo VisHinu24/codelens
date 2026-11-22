@@ -134,6 +134,8 @@ export type EvaluationView = {
   stages: StageView[];
   /** Set on a re-run with new env values: stages 1–3 were reused from this evaluation. */
   rerunOf: string | null;
+  /** Weighted total and band once scored (details: GET /evaluations/:id/score). */
+  score: { total: number; band: string; redFlags: number } | null;
   submission: {
     id: string;
     submitterName: string;
