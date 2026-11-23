@@ -24,6 +24,7 @@ import {
 } from '@codelens/shared';
 import { Router } from 'express';
 import { HttpError } from '../errors';
+import { customRubric } from '../rubrics';
 
 export type ScoreRouteDeps = { prisma: PrismaClient; logger: Logger; orgId: string };
 
@@ -35,8 +36,6 @@ export const CATEGORY_LABEL: Record<ScoreCategory, string> = {
   engineering: 'Engineering practices',
   understanding: 'Understanding (viva)',
 };
-
-const CUSTOM_RUBRIC = 'Custom';
 
 export function scoresRouter(deps: ScoreRouteDeps) {
   const { prisma, orgId } = deps;
@@ -148,30 +147,7 @@ export function scoresRouter(deps: ScoreRouteDeps) {
     await requireScored(id);
     const before = await resolveRubric(prisma, id);
     const thresholds = body.thresholds ?? before.thresholds;
-    // Postgres reorders JSON keys, so compare value by value.
-    const same = (a: unknown, b: Record<string, number>) =>
-      !!a &&
-      typeof a === 'object' &&
-      Object.keys(a).length === Object.keys(b).length &&
-      Object.entries(b).every(([k, v]) => (a as Record<string, unknown>)[k] === v);
-    const customs = await prisma.rubric.findMany({
-      where: { orgId, name: CUSTOM_RUBRIC },
-      orderBy: { version: 'desc' },
-    });
-    const weights: Record<string, number> = Object.fromEntries(
-      SCORE_CATEGORIES.map((c) => [c, body.weights[c]]),
-    );
-    const rubric =
-      customs.find((r) => same(r.weights, weights) && same(r.thresholds, thresholds)) ??
-      (await prisma.rubric.create({
-        data: {
-          orgId,
-          name: CUSTOM_RUBRIC,
-          version: (customs[0]?.version ?? 0) + 1,
-          weights,
-          thresholds,
-        },
-      }));
+    const { rubric, weights } = await customRubric(prisma, orgId, body.weights, thresholds);
     if (before.id === rubric.id) {
       res.json(await view(id)); // already in use: nothing changes
       return;

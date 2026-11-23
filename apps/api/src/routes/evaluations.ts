@@ -1,4 +1,5 @@
-import type { Evaluation, PrismaClient, Submission } from '@codelens/db';
+import type { Evaluation, Prisma, PrismaClient, Submission } from '@codelens/db';
+import { weightsProblem } from '@codelens/scoring';
 import {
   enqueueStage,
   requeueStage,
@@ -10,16 +11,22 @@ import {
 import {
   CreateUrlEvaluationSchema,
   CreateZipEvaluationFieldsSchema,
+  DEFAULT_RUBRIC,
   EvaluationIdParamsSchema,
   firstUnfinishedStage,
+  ListEvaluationsQuerySchema,
   MAX_ZIP_BYTES,
+  RubricThresholdsSchema,
   SetEvaluationEnvSchema,
   STAGES,
   StageStatusMapSchema,
   submissionZipKey,
   type EnvValues,
+  type EvaluationList,
+  type EvaluationListItem,
   type EvaluationView,
   type StageName,
+  type UpdateRubricSchema,
 } from '@codelens/shared';
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
@@ -28,7 +35,9 @@ import { createReadStream } from 'node:fs';
 import { open, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { canRerunWithEnv, createEnvRerun, ENV_RERUN_FROM } from '../env-rerun';
+import type { z } from 'zod';
 import { HttpError } from '../errors';
+import { customRubric } from '../rubrics';
 
 export type EvaluationRouteDeps = {
   prisma: PrismaClient;
@@ -75,9 +84,8 @@ async function isZipFile(path: string) {
   }
 }
 
-function toView(evaluation: Evaluation & { submission: Submission }): EvaluationView {
-  const statuses = StageStatusMapSchema.parse(evaluation.stageStatuses);
-  const { submission } = evaluation;
+/** The fields a list row and the full view share. */
+function summaryOf(evaluation: Evaluation) {
   return {
     id: evaluation.id,
     status: evaluation.status,
@@ -90,6 +98,7 @@ function toView(evaluation: Evaluation & { submission: Submission }): Evaluation
         ? evaluation.finishedAt.getTime() - evaluation.startedAt.getTime()
         : null,
     rerunOf: evaluation.rerunOfId,
+    runResult: evaluation.runResult,
     score:
       evaluation.scoreTotal !== null && evaluation.scoreBand
         ? {
@@ -99,6 +108,33 @@ function toView(evaluation: Evaluation & { submission: Submission }): Evaluation
               (evaluation.scoreSummary as { redFlags?: unknown[] } | null)?.redFlags?.length ?? 0,
           }
         : null,
+  };
+}
+
+function toListItem(evaluation: Evaluation & { submission: Submission }): EvaluationListItem {
+  const statuses = StageStatusMapSchema.parse(evaluation.stageStatuses);
+  const { submission } = evaluation;
+  return {
+    ...summaryOf(evaluation),
+    stages: STAGES.map((name) => ({ name, state: statuses[name]?.status ?? 'pending' })),
+    submission: {
+      id: submission.id,
+      submitterName: submission.submitterName,
+      source: submission.source,
+      repoUrl: submission.repoUrl,
+      branch: submission.branch,
+      commitSha: submission.commitSha,
+      cohortId: submission.cohortId,
+    },
+  };
+}
+
+function toView(evaluation: Evaluation & { submission: Submission }): EvaluationView {
+  const statuses = StageStatusMapSchema.parse(evaluation.stageStatuses);
+  const { submission } = evaluation;
+  return {
+    ...summaryOf(evaluation),
+    failureReason: evaluation.failureReason,
     stages: STAGES.map((name) => {
       const status = statuses[name];
       return status
@@ -155,13 +191,72 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
     }
   }
 
+  /**
+   * The rubric row for weights given at submission. Refused before anything is stored or queued.
+   * Thresholds not given come from the rubric this evaluation would otherwise have used.
+   */
+  async function submittedRubric(
+    input: z.output<typeof UpdateRubricSchema> | undefined,
+    cohortId: string | undefined,
+  ) {
+    if (!input) return null;
+    const problem = weightsProblem(input.weights);
+    if (problem) throw new HttpError(400, 'invalid_weights', problem);
+    let thresholds = input.thresholds;
+    if (!thresholds) {
+      const cohort = cohortId
+        ? await prisma.cohort.findFirst({
+            where: { id: cohortId, orgId },
+            select: { rubric: true },
+          })
+        : null;
+      const inherited =
+        cohort?.rubric ??
+        (await prisma.rubric.findFirst({
+          where: { orgId, isDefault: true },
+          orderBy: { version: 'desc' },
+        }));
+      const parsed = RubricThresholdsSchema.safeParse(inherited?.thresholds);
+      thresholds = parsed.success ? parsed.data : DEFAULT_RUBRIC.thresholds;
+    }
+    const { rubric, weights } = await customRubric(prisma, orgId, input.weights, thresholds);
+    return { id: rubric.id, name: rubric.name, version: rubric.version, weights };
+  }
+
   /** Creates Submission + Evaluation in one transaction, then enqueues the first stage. */
-  async function createAndEnqueue(res: Response, submission: SubmissionFields) {
+  async function createAndEnqueue(
+    res: Response,
+    submission: SubmissionFields,
+    rubric: Awaited<ReturnType<typeof submittedRubric>> = null,
+  ) {
+    // One nested write: atomic, and it holds no interactive transaction open under load.
     const created = await prisma.submission.create({
       data: {
         ...submission,
         orgId,
-        evaluations: { create: { status: 'queued', stage: 'ingest' } },
+        evaluations: {
+          create: {
+            status: 'queued',
+            stage: 'ingest',
+            rubricId: rubric?.id ?? null,
+            ...(rubric
+              ? {
+                  auditLogs: {
+                    create: {
+                      orgId,
+                      action: 'score.rubric_set_at_submission',
+                      target: 'rubric',
+                      after: {
+                        name: rubric.name,
+                        version: rubric.version,
+                        weights: rubric.weights,
+                      },
+                    },
+                  },
+                }
+              : {}),
+          },
+        },
       },
       include: { evaluations: true },
     });
@@ -178,15 +273,21 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
   async function createFromUrl(req: Request, res: Response) {
     const body = CreateUrlEvaluationSchema.parse(req.body ?? {});
     await assertCohort(body.cohortId);
-    await createAndEnqueue(res, {
-      source: 'url',
-      repoUrl: body.repoUrl,
-      branch: body.branch,
-      commitSha: body.commitSha,
-      submitterName: body.submitterName,
-      cohortId: body.cohortId,
-      ...sealEnv(body.env),
-    });
+    const sealed = sealEnv(body.env);
+    const rubric = await submittedRubric(body.rubric, body.cohortId);
+    await createAndEnqueue(
+      res,
+      {
+        source: 'url',
+        repoUrl: body.repoUrl,
+        branch: body.branch,
+        commitSha: body.commitSha,
+        submitterName: body.submitterName,
+        cohortId: body.cohortId,
+        ...sealed,
+      },
+      rubric,
+    );
   }
 
   async function createFromZip(req: Request, res: Response) {
@@ -198,16 +299,22 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
         throw new HttpError(400, 'invalid_zip', 'File is not a zip archive');
       }
       await assertCohort(fields.cohortId);
+      const sealed = sealEnv(fields.env);
+      const rubric = await submittedRubric(fields.rubric, fields.cohortId);
 
       const zipKey = submissionZipKey(orgId, randomUUID());
       await storage.upload(zipKey, createReadStream(file.path), 'application/zip');
-      await createAndEnqueue(res, {
-        source: 'zip',
-        zipKey,
-        submitterName: fields.submitterName,
-        cohortId: fields.cohortId,
-        ...sealEnv(fields.env),
-      });
+      await createAndEnqueue(
+        res,
+        {
+          source: 'zip',
+          zipKey,
+          submitterName: fields.submitterName,
+          cohortId: fields.cohortId,
+          ...sealed,
+        },
+        rubric,
+      );
     } finally {
       if (file) await unlink(file.path).catch(() => {});
     }
@@ -222,6 +329,36 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
       return;
     }
     await createFromUrl(req, res);
+  });
+
+  /** This org's evaluations, newest first. */
+  router.get('/', async (req, res) => {
+    const { status, cohortId, q, limit, cursor } = ListEvaluationsQuerySchema.parse(req.query);
+    const search: Prisma.SubmissionWhereInput = q
+      ? {
+          OR: [
+            { submitterName: { contains: q, mode: 'insensitive' } },
+            { repoUrl: { contains: q, mode: 'insensitive' } },
+            { commitSha: { startsWith: q, mode: 'insensitive' } },
+          ],
+        }
+      : {};
+    const rows = await prisma.evaluation.findMany({
+      where: {
+        ...(status ? { status } : {}),
+        submission: { orgId, ...(cohortId ? { cohortId } : {}), ...search },
+      },
+      include: { submission: true },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+    const page = rows.slice(0, limit);
+    const body: EvaluationList = {
+      items: page.map(toListItem),
+      nextCursor: rows.length > limit ? page[page.length - 1]!.id : null,
+    };
+    res.json(body);
   });
 
   async function findEvaluation(id: string) {

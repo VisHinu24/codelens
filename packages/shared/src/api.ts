@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { StageName, StageStatus } from './stage';
 import { EVALUATION_ID } from './queue';
+import { UpdateRubricSchema } from './rubric';
 
 /** V1 accepts public repos from these hosts only. */
 export const ALLOWED_REPO_HOSTS = ['github.com', 'gitlab.com'] as const;
@@ -79,34 +80,59 @@ export const CreateUrlEvaluationSchema = z.strictObject({
   branch: BranchSchema.optional(),
   commitSha: CommitShaSchema.optional(),
   env: EnvValuesSchema.optional(),
+  /** Weights for this evaluation instead of the cohort's or org's rubric. */
+  rubric: UpdateRubricSchema.optional(),
   ...submitter,
 });
 export type CreateUrlEvaluation = z.input<typeof CreateUrlEvaluationSchema>;
 
-/** Text fields of the multipart `POST /evaluations` zip upload (file field: `file`). */
-export const CreateZipEvaluationFieldsSchema = z.strictObject({
-  ...submitter,
-  /** Optional .env values as a JSON object string (multipart fields are text). */
-  env: z
+/** A multipart field holding a JSON value (multipart fields are text). */
+const jsonField = (name: string, maxLength: number) =>
+  z
     .string()
-    .max(200_000)
+    .max(maxLength)
     .transform((text, ctx) => {
       try {
         return JSON.parse(text) as unknown;
       } catch {
-        ctx.addIssue({ code: 'custom', message: 'env must be a JSON object' });
+        ctx.addIssue({ code: 'custom', message: `${name} must be a JSON object` });
         return z.NEVER;
       }
-    })
-    .pipe(EnvValuesSchema)
-    .optional(),
+    });
+
+/** Text fields of the multipart `POST /evaluations` zip upload (file field: `file`). */
+export const CreateZipEvaluationFieldsSchema = z.strictObject({
+  ...submitter,
+  /** Optional .env values as a JSON object string. */
+  env: jsonField('env', 200_000).pipe(EnvValuesSchema).optional(),
+  /** Optional rubric weights as a JSON object string. */
+  rubric: jsonField('rubric', 2_000).pipe(UpdateRubricSchema).optional(),
+});
+
+export const EVALUATION_STATUSES = [
+  'queued',
+  'running',
+  'completed',
+  'failed',
+  'cancelled',
+] as const;
+
+/** Query of `GET /evaluations`: newest first, paged with `nextCursor`. */
+export const ListEvaluationsQuerySchema = z.strictObject({
+  status: z.enum(EVALUATION_STATUSES).optional(),
+  cohortId: z.string().min(1).max(64).optional(),
+  /** Matches the submitter or repository, or the start of the commit. */
+  q: z.string().trim().max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+  cursor: z.string().regex(EVALUATION_ID, 'Invalid cursor').optional(),
 });
 
 export const EvaluationIdParamsSchema = z.strictObject({
   id: z.string().regex(EVALUATION_ID, 'Invalid evaluation id'),
 });
 
-export type EvaluationStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+export type EvaluationStatus = (typeof EVALUATION_STATUSES)[number];
+export type RunResultValue = 'running' | 'partially_running' | 'failed';
 
 /** One stage in `GET /evaluations/:id`; fields are present when the stage's state has them. */
 export type StageView = {
@@ -134,6 +160,10 @@ export type EvaluationView = {
   stages: StageView[];
   /** Set on a re-run with new env values: stages 1–3 were reused from this evaluation. */
   rerunOf: string | null;
+  /** Whether the project ran, once the runtime stage has decided. */
+  runResult: RunResultValue | null;
+  /** Root cause when the project didn't run. */
+  failureReason: string | null;
   /** Weighted total and band once scored (details: GET /evaluations/:id/score). */
   score: { total: number; band: string; redFlags: number } | null;
   submission: {
@@ -148,3 +178,23 @@ export type EvaluationView = {
     envKeys: string[];
   };
 };
+
+/** One row of `GET /evaluations`: no storage keys or stage errors. */
+export type EvaluationListItem = Pick<
+  EvaluationView,
+  | 'id'
+  | 'status'
+  | 'stage'
+  | 'createdAt'
+  | 'startedAt'
+  | 'finishedAt'
+  | 'durationMs'
+  | 'rerunOf'
+  | 'runResult'
+  | 'score'
+> & {
+  stages: Array<Pick<StageView, 'name' | 'state'>>;
+  submission: Omit<EvaluationView['submission'], 'envKeys'>;
+};
+
+export type EvaluationList = { items: EvaluationListItem[]; nextCursor: string | null };
