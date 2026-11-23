@@ -2,6 +2,7 @@ import type { ReportView } from '@codelens/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
+import { PdfButton, ShareButton } from '../report/ReportActions';
 import { ReportBody } from '../report/ReportBody';
 import { Button, buttonClass } from '../ui/Button';
 
@@ -92,6 +93,15 @@ export function EvaluationPage() {
               <Link to={`/evaluations/${id}/score`} className={buttonClass('secondary')}>
                 Adjust score
               </Link>
+            )}
+            {r.header.status !== 'queued' && r.header.status !== 'running' && (
+              <>
+                <PdfButton
+                  id={id}
+                  version={`${r.verdict.total}-${r.verdict.adjusted}-${r.header.finishedAt}`}
+                />
+                <ShareButton id={id} />
+              </>
             )}
           </>
         }

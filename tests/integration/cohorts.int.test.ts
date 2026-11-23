@@ -210,6 +210,47 @@ describe('cohorts', () => {
   });
 });
 
+describe('a full class', () => {
+  it('loads, filters, sorts and exports 200 submissions', async () => {
+    const big = await prisma.cohort.create({ data: { orgId, name: `${name} large` } });
+    try {
+      for (let i = 0; i < 200; i++) {
+        await prisma.submission.create({
+          data: {
+            orgId,
+            cohortId: big.id,
+            submitterName: `Student ${String(i).padStart(3, '0')}`,
+            source: 'url',
+            repoUrl: `https://github.com/acme/large-${i}`,
+            evaluations: {
+              create: {
+                status: 'completed',
+                runResult: i % 5 ? 'running' : 'failed',
+                scoreTotal: i % 101,
+                scoreBand: i % 101 >= 70 ? 'good' : 'average',
+                scoredAt: new Date(),
+              },
+            },
+          },
+        });
+      }
+      const started = Date.now();
+      const all = await request(app).get(`/cohorts/${big.id}/table`).query({ limit: 500 });
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(all.body.total).toBe(200);
+      const totals = (all.body.rows as CohortRow[]).map((r) => r.total!);
+      expect(totals).toEqual([...totals].sort((a, b) => b - a));
+      const failed = await request(app).get(`/cohorts/${big.id}/table`).query({ run: 'failed' });
+      expect(failed.body.total).toBe(40);
+      const csv = await request(app).get(`/cohorts/${big.id}/export.csv`);
+      expect(csv.text.trim().split('\r\n')).toHaveLength(201);
+    } finally {
+      await prisma.submission.deleteMany({ where: { cohortId: big.id } });
+      await prisma.cohort.delete({ where: { id: big.id } });
+    }
+  }, 60_000);
+});
+
 describe('exports', () => {
   it('exports grades, with spreadsheet formulas neutralised', async () => {
     const res = await request(app).get(`/cohorts/${cohortId}/export.csv`);

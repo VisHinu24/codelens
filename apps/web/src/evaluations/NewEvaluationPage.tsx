@@ -1,6 +1,6 @@
 import { BranchSchema, CommitShaSchema, MAX_ZIP_BYTES, SCORE_CATEGORIES } from '@codelens/shared';
-import type { ScoreCategory } from '@codelens/shared';
-import { useQueryClient } from '@tanstack/react-query';
+import type { CohortSummary, ScoreCategory } from '@codelens/shared';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -44,6 +44,11 @@ export function NewEvaluationPage() {
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [envBlocked, setEnvBlocked] = useState(false);
+  const [cohortId, setCohortId] = useState('');
+  const cohorts = useQuery({
+    queryKey: ['cohorts'],
+    queryFn: () => api<{ items: CohortSummary[] }>('/cohorts'),
+  });
 
   const total = weightTotal(weights);
   const custom = weightsChanged(weights);
@@ -82,6 +87,7 @@ export function NewEvaluationPage() {
       if (file) {
         const form = new FormData();
         form.set('submitterName', submitterName);
+        if (cohortId) form.set('cohortId', cohortId);
         if (env) form.set('env', JSON.stringify(env));
         if (rubric) form.set('rubric', JSON.stringify(rubric));
         form.set('file', file);
@@ -97,6 +103,7 @@ export function NewEvaluationPage() {
             ...(commit ? { commitSha: commit } : {}),
             ...(env ? { env } : {}),
             ...(rubric ? { rubric } : {}),
+            ...(cohortId ? { cohortId } : {}),
           },
         });
       }
@@ -213,6 +220,24 @@ export function NewEvaluationPage() {
             />
           </summary>
           <div className="grid gap-5 px-4 pt-1 pb-4">
+            {!!cohorts.data?.items.length && (
+              <label className={labelClass} htmlFor="evaluation-cohort">
+                Cohort
+                <select
+                  id="evaluation-cohort"
+                  value={cohortId}
+                  onChange={(e) => setCohortId(e.target.value)}
+                  className={fieldClass}
+                >
+                  <option value="">One-off evaluation</option>
+                  {cohorts.data.items.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className={labelClass} htmlFor="submitter">
               Submitter name
               <input

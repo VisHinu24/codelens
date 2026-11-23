@@ -18,6 +18,7 @@ import {
   makeEvidenceId,
   parseEnv,
   ServerEnvSchema,
+  STAGES,
   type ReportAudience,
 } from '@codelens/shared';
 import { randomUUID } from 'node:crypto';
@@ -391,5 +392,37 @@ describe('partial runs', () => {
     expect(r.sections.issues.state).toBe('completed');
     const student = (await buildReport(deps, row.id, 'student'))!;
     expect(student.sections.run.reason).toBe('This step failed.');
+  });
+
+  it.each(STAGES)('builds every view for a run stopped at %s', async (stopped) => {
+    const at = STAGES.indexOf(stopped);
+    const row = await prisma.evaluation.create({
+      data: {
+        submissionId,
+        status: 'failed',
+        stage: stopped,
+        stageStatuses: Object.fromEntries([
+          ...STAGES.slice(0, at).map((s) => [s, done]),
+          [
+            stopped,
+            {
+              status: 'failed',
+              error: CANARY.stageError,
+              attempt: 1,
+              startedAt: now,
+              finishedAt: now,
+              durationMs: 1,
+            },
+          ],
+        ]),
+      },
+    });
+    for (const audience of ['evaluator', 'reviewer', 'student'] as const) {
+      const r = (await buildReport(deps, row.id, audience))!;
+      expect(r.verdict.headline).toBe('Evaluation incomplete');
+      expect(r.stages[at]!.state).toBe('failed');
+      expect(r.stages.slice(at + 1).every((s) => s.state === 'pending')).toBe(true);
+      if (audience !== 'evaluator') expect(JSON.stringify(r)).not.toContain(CANARY.stageError);
+    }
   });
 });

@@ -1,8 +1,12 @@
 import { Link, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { AppShell } from './app/AppShell';
+import { CohortPage } from './cohorts/CohortPage';
+import { CohortsPage } from './cohorts/CohortsPage';
+import { IntegrationsPage } from './cohorts/IntegrationsPage';
 import { EvaluationPage } from './evaluations/EvaluationPage';
 import { EvaluationsPage } from './evaluations/EvaluationsPage';
 import { NewEvaluationPage } from './evaluations/NewEvaluationPage';
+import { SharedReportPage } from './report/SharedReportPage';
 import { EvaluatorScore } from './score/EvaluatorScore';
 import './score/score.css';
 import { buttonClass } from './ui/Button';
@@ -66,6 +70,7 @@ export function App() {
     <Routes>
       {/* The student's page has no evaluator navigation. */}
       <Route path="/viva/:token" element={<StudentVivaRoute />} />
+      <Route path="/shared/:token" element={<SharedReportPage />} />
       <Route element={<AppShell />}>
         <Route index element={<Navigate to="/evaluations" replace />} />
         <Route path="/evaluations" element={<EvaluationsPage />} />
@@ -73,6 +78,9 @@ export function App() {
         <Route path="/evaluations/:id" element={<EvaluationPage />} />
         <Route path="/evaluations/:id/score" element={<ScoreRoute />} />
         <Route path="/evaluations/:id/viva" element={<VivaRoute />} />
+        <Route path="/cohorts" element={<CohortsPage />} />
+        <Route path="/cohorts/:id" element={<CohortPage />} />
+        <Route path="/integrations" element={<IntegrationsPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

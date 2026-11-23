@@ -39,7 +39,8 @@
     "bench:review": "node --env-file-if-exists=.env --import tsx benchmark/review.ts",
     "review:references": "tsx benchmark/references.ts",
     "bench:viva": "node --env-file-if-exists=.env --import tsx benchmark/viva.ts",
-    "bench:scoring": "node --env-file-if-exists=.env --import tsx benchmark/scoring.ts"
+    "bench:scoring": "node --env-file-if-exists=.env --import tsx benchmark/scoring.ts",
+    "bench:report": "node --env-file-if-exists=.env --import tsx benchmark/report.ts"
   },
   "devDependencies": {
     "@codelens/ai": "*",

@@ -1,4 +1,4 @@
-import { List, Menu, Moon, Plus, Sun, X } from 'lucide-react';
+import { List, Menu, Moon, Plug, Plus, Sun, Users, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 
@@ -12,6 +12,8 @@ function initialTheme(): Theme {
 const NAV = [
   { to: '/evaluations/new', label: 'New evaluation', icon: Plus, end: true },
   { to: '/evaluations', label: 'Evaluations', icon: List, end: false },
+  { to: '/cohorts', label: 'Cohorts', icon: Users, end: false },
+  { to: '/integrations', label: 'Grades and webhooks', icon: Plug, end: true },
 ];
 
 function Logo() {
