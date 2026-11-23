@@ -94,18 +94,31 @@ enum VivaSessionStatus {
   cancelled
 }
 
+enum ShareAudience {
+  reviewer
+  student
+}
+
+enum JobStatus {
+  queued
+  running
+  completed
+  failed
+}
+
 model Organization {
-  id          String       @id @default(cuid())
+  id          String            @id @default(cuid())
   name        String
-  plan        String       @default("free")
-  settings    Json         @default("{}")
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  plan        String            @default("free")
+  settings    Json              @default("{}")
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
   users       User[]
   cohorts     Cohort[]
   rubrics     Rubric[]
   submissions Submission[]
   auditLogs   AuditLog[]
+  webhooks    WebhookEndpoint[]
 }
 
 model User {
@@ -142,15 +155,16 @@ model Rubric {
 
 /// A class, hackathon or hiring round.
 model Cohort {
-  id          String       @id @default(cuid())
+  id          String          @id @default(cuid())
   orgId       String
-  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  org         Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
   name        String
   rubricId    String?
-  rubric      Rubric?      @relation(fields: [rubricId], references: [id], onDelete: SetNull)
+  rubric      Rubric?         @relation(fields: [rubricId], references: [id], onDelete: SetNull)
   deadline    DateTime?
-  createdAt   DateTime     @default(now())
+  createdAt   DateTime        @default(now())
   submissions Submission[]
+  rescores    CohortRescore[]
 
   @@index([orgId])
 }
@@ -163,6 +177,8 @@ model Submission {
   cohortId      String?
   cohort        Cohort?          @relation(fields: [cohortId], references: [id], onDelete: SetNull)
   submitterName String
+  /// Email, username or ID number an LMS can match grades on.
+  studentRef    String?
   source        SubmissionSource
   repoUrl       String?
   branch        String?
@@ -178,6 +194,7 @@ model Submission {
 
   @@index([orgId])
   @@index([cohortId])
+  @@index([cohortId, createdAt])
 }
 
 /// One per run; re-runs create new rows.
@@ -215,8 +232,11 @@ model Evaluation {
   scoreSummary  Json?
   scoredAt      DateTime?
   auditLogs     AuditLog[]
+  shares        ReportShare[]
+  exports       ReportExport[]
 
   @@index([submissionId])
+  @@index([submissionId, createdAt])
   @@index([status])
 }
 
@@ -378,4 +398,79 @@ model AuditLog {
 
   @@index([orgId, createdAt])
   @@index([evaluationId])
+}
+
+/// A read-only report link. Only the token's hash is stored.
+model ReportShare {
+  id           String        @id @default(cuid())
+  evaluationId String
+  evaluation   Evaluation    @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  tokenHash    String        @unique
+  audience     ShareAudience
+  createdById  String?
+  createdAt    DateTime      @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  lastViewedAt DateTime?
+  viewCount    Int           @default(0)
+
+  @@index([evaluationId])
+}
+
+/// A generated PDF. The hash covers the report's content, so an unchanged report reuses its file.
+model ReportExport {
+  id           String     @id @default(cuid())
+  evaluationId String
+  evaluation   Evaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  contentHash  String
+  status       JobStatus  @default(queued)
+  storageKey   String?
+  error        String?
+  createdAt    DateTime   @default(now())
+
+  @@unique([evaluationId, contentHash])
+}
+
+/// A cohort-wide re-score after its rubric changed. Nothing runs again in a sandbox.
+model CohortRescore {
+  id         String    @id @default(cuid())
+  cohortId   String
+  cohort     Cohort    @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  status     JobStatus @default(queued)
+  total      Int       @default(0)
+  done       Int       @default(0)
+  failed     Int       @default(0)
+  createdAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@index([cohortId, createdAt])
+}
+
+model WebhookEndpoint {
+  id           String            @id @default(cuid())
+  orgId        String
+  org          Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  url          String
+  /// Signing secret, encrypted with ENV_ENCRYPTION_KEY. Shown once when created.
+  secretSealed String
+  events       String[]
+  enabled      Boolean           @default(true)
+  createdAt    DateTime          @default(now())
+  deliveries   WebhookDelivery[]
+
+  @@index([orgId])
+}
+
+model WebhookDelivery {
+  id           String          @id @default(cuid())
+  endpointId   String
+  endpoint     WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  event        String
+  payload      Json
+  status       JobStatus       @default(queued)
+  responseCode Int?
+  attempts     Int             @default(0)
+  createdAt    DateTime        @default(now())
+
+  @@index([endpointId, createdAt])
 }

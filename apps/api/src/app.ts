@@ -1,15 +1,20 @@
+import type { ReportsQueue } from '@codelens/server';
 import { MANIFEST_SCHEMA_VERSION, STAGES } from '@codelens/shared';
 import express from 'express';
 import { pinoHttp } from 'pino-http';
 import { errorHandler } from './errors';
 import { rateLimit } from './rate-limit';
 import { evaluationsRouter, type EvaluationRouteDeps } from './routes/evaluations';
-import { reportsRouter } from './routes/reports';
+import { cohortsRouter } from './routes/cohorts';
+import { reportsRouter, sharedRouter } from './routes/reports';
 import { scoresRouter } from './routes/scores';
 import { vivaRouters, type VivaRouteDeps } from './routes/viva';
+import { webhooksRouter } from './routes/webhooks';
 
 export type AppDeps = EvaluationRouteDeps &
   Pick<VivaRouteDeps, 'vivaQueue'> & {
+    /** PDFs, cohort re-scores and webhooks; those routes answer 503 without it. */
+    reportsQueue?: ReportsQueue;
     /** Caps requests that start work (new evaluations, re-runs) per client IP; off when unset. */
     writeLimitPerMinute?: number;
   };
@@ -23,6 +28,8 @@ export function createApp(deps: AppDeps) {
       autoLogging: { ignore: (req) => req.url === '/health' },
     }),
   );
+  // A class list of 500 rows is larger than any other request body.
+  app.post('/cohorts/:id/submissions', express.json({ limit: '512kb' }));
   app.use(express.json({ limit: '100kb' }));
 
   app.get('/health', async (_req, res) => {
@@ -57,6 +64,11 @@ export function createApp(deps: AppDeps) {
     );
     // Student viva pages save answers every few seconds; this only stops floods.
     app.use('/viva', rateLimit({ max: 120, windowMs: 60_000 }));
+    app.use(['/cohorts', '/webhooks'], (req, res, next) =>
+      req.method === 'GET' ? next() : limit(req, res, next),
+    );
+    // Links are guessable only by brute force; this makes that pointless.
+    app.use('/shared', rateLimit({ max: 60, windowMs: 60_000 }));
   }
   const viva = vivaRouters(deps);
   app.use('/evaluations', evaluationsRouter(deps));
@@ -64,6 +76,9 @@ export function createApp(deps: AppDeps) {
   app.use('/evaluations', scoresRouter(deps));
   app.use('/evaluations', reportsRouter(deps));
   app.use('/viva', viva.student);
+  app.use('/cohorts', cohortsRouter(deps));
+  app.use('/webhooks', webhooksRouter(deps));
+  app.use('/shared', sharedRouter(deps));
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'not_found', message: 'Route not found' });

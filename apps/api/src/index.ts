@@ -15,13 +15,15 @@ const env = parseEnv(
   process.env,
 );
 
-const { logger, storage, queue, vivaQueue, secrets, onShutdown } = createServerContext('api', env);
+const { logger, storage, queue, vivaQueue, reportsQueue, secrets, onShutdown } =
+  createServerContext('api', env);
 if (!secrets) logger.warn('ENV_ENCRYPTION_KEY is not set: evaluator .env values will be refused');
 
 const app = createApp({
   prisma,
   queue,
   vivaQueue,
+  reportsQueue,
   storage,
   logger,
   secrets,

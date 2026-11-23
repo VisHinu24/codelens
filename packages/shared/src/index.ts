@@ -11,3 +11,4 @@ export * from './api';
 export * from './findings-builder';
 export * from './viva';
 export * from './report';
+export * from './cohort';

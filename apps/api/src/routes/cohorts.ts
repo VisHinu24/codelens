@@ -1,0 +1,355 @@
+/**
+ * Cohorts (M9): classes graded together. The table reads one row per submission, a rubric change
+ * re-scores in the background without re-running anything, and grades export as CSV.
+ */
+import type { Cohort, PrismaClient, Rubric } from '@codelens/db';
+import {
+  cohortCsv,
+  cohortStats,
+  filterCohortRows,
+  loadCohortRows,
+  sortCohortRows,
+  unmatchedForLms,
+} from '@codelens/report';
+import { weightsProblem } from '@codelens/scoring';
+import {
+  enqueueReportsJob,
+  enqueueStage,
+  type EvaluationQueue,
+  type Logger,
+  type ReportsQueue,
+} from '@codelens/server';
+import {
+  BulkSubmissionRowSchema,
+  BulkSubmissionsSchema,
+  CohortExportQuerySchema,
+  CohortIdParamsSchema,
+  CohortTableQuerySchema,
+  CreateCohortSchema,
+  DEFAULT_RUBRIC,
+  RubricThresholdsSchema,
+  RubricWeightsSchema,
+  UpdateCohortSchema,
+  UpdateRubricSchema,
+  type CohortRescoreView,
+  type CohortSummary,
+} from '@codelens/shared';
+import { Router } from 'express';
+import { HttpError } from '../errors';
+import { customRubric } from '../rubrics';
+
+export type CohortRouteDeps = {
+  prisma: PrismaClient;
+  queue: EvaluationQueue;
+  logger: Logger;
+  orgId: string;
+  reportsQueue?: ReportsQueue;
+};
+
+const safeFileName = (name: string) =>
+  name
+    .replace(/[^A-Za-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60) || 'cohort';
+
+export function cohortsRouter(deps: CohortRouteDeps) {
+  const { prisma, orgId } = deps;
+  const router = Router();
+
+  async function findCohort(id: string) {
+    const cohort = await prisma.cohort.findFirst({
+      where: { id, orgId },
+      include: { rubric: true },
+    });
+    if (!cohort) throw new HttpError(404, 'not_found', 'Cohort not found');
+    return cohort;
+  }
+
+  async function summaryOf(
+    cohort: Cohort & { rubric: Rubric | null },
+    orgDefault: Rubric | null,
+  ): Promise<CohortSummary> {
+    const rows = await loadCohortRows(prisma, cohort.id);
+    const row = cohort.rubric ?? orgDefault;
+    const weights = RubricWeightsSchema.safeParse(row?.weights);
+    return {
+      id: cohort.id,
+      name: cohort.name,
+      deadline: cohort.deadline?.toISOString() ?? null,
+      createdAt: cohort.createdAt.toISOString(),
+      rubric: {
+        name: row?.name ?? DEFAULT_RUBRIC.name,
+        version: row?.version ?? DEFAULT_RUBRIC.version,
+        custom: !!cohort.rubric,
+        weights: weights.success ? weights.data : DEFAULT_RUBRIC.weights,
+      },
+      stats: cohortStats(rows),
+    };
+  }
+
+  const orgDefaultRubric = () =>
+    prisma.rubric.findFirst({
+      where: { orgId, isDefault: true },
+      orderBy: { version: 'desc' },
+    });
+
+  const rescoreView = (
+    r: { id: string; status: string; total: number; done: number; failed: number } | null,
+  ): CohortRescoreView =>
+    r
+      ? {
+          id: r.id,
+          status: r.status as NonNullable<CohortRescoreView>['status'],
+          total: r.total,
+          done: r.done,
+          failed: r.failed,
+        }
+      : null;
+
+  /** Only one re-score per cohort at a time, or an older one could finish last. */
+  async function startRescore(cohortId: string) {
+    if (!deps.reportsQueue) {
+      throw new HttpError(503, 'queue_unavailable', 'Background jobs are not available');
+    }
+    const rescore = await prisma.cohortRescore.create({ data: { cohortId } });
+    try {
+      await enqueueReportsJob(deps.reportsQueue, {
+        kind: 'cohort_rescore',
+        rescoreId: rescore.id,
+        orgId,
+      });
+    } catch (err) {
+      deps.logger.error({ err, cohortId }, 'failed to queue cohort re-score');
+      await prisma.cohortRescore.update({
+        where: { id: rescore.id },
+        data: { status: 'failed', finishedAt: new Date() },
+      });
+      throw new HttpError(503, 'queue_unavailable', 'Could not queue the re-score; try again');
+    }
+    return rescore;
+  }
+
+  async function refuseIfRescoring(cohortId: string) {
+    const active = await prisma.cohortRescore.findFirst({
+      where: { cohortId, status: { in: ['queued', 'running'] } },
+    });
+    if (active) throw new HttpError(409, 'rescore_running', 'A re-score is already running');
+  }
+
+  router.get('/', async (_req, res) => {
+    const [cohorts, orgDefault] = await Promise.all([
+      prisma.cohort.findMany({
+        where: { orgId },
+        include: { rubric: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+      orgDefaultRubric(),
+    ]);
+    res.json({ items: await Promise.all(cohorts.map((c) => summaryOf(c, orgDefault))) });
+  });
+
+  router.post('/', async (req, res) => {
+    const body = CreateCohortSchema.parse(req.body ?? {});
+    const cohort = await prisma.cohort.create({
+      data: {
+        orgId,
+        name: body.name,
+        deadline: body.deadline ? new Date(body.deadline) : null,
+      },
+      include: { rubric: true },
+    });
+    res.status(201).json(await summaryOf(cohort, await orgDefaultRubric()));
+  });
+
+  router.get('/:id', async (req, res) => {
+    const { id } = CohortIdParamsSchema.parse(req.params);
+    const cohort = await findCohort(id);
+    const [orgDefault, rescore] = await Promise.all([
+      orgDefaultRubric(),
+      prisma.cohortRescore.findFirst({ where: { cohortId: id }, orderBy: { createdAt: 'desc' } }),
+    ]);
+    res.json({ ...(await summaryOf(cohort, orgDefault)), rescore: rescoreView(rescore) });
+  });
+
+  router.patch('/:id', async (req, res) => {
+    const { id } = CohortIdParamsSchema.parse(req.params);
+    const body = UpdateCohortSchema.parse(req.body ?? {});
+    await findCohort(id);
+    const cohort = await prisma.cohort.update({
+      where: { id },
+      data: {
+        ...(body.name !== undefined ? { name: body.name } : {}),
+        ...(body.deadline !== undefined
+          ? { deadline: body.deadline ? new Date(body.deadline) : null }
+          : {}),
+      },
+      include: { rubric: true },
+    });
+    res.json(await summaryOf(cohort, await orgDefaultRubric()));
+  });
+
+  router.get('/:id/table', async (req, res) => {
+    const { id } = CohortIdParamsSchema.parse(req.params);
+    const { q, run, band, sort, dir, offset, limit } = CohortTableQuerySchema.parse(req.query);
+    await findCohort(id);
+    const all = await loadCohortRows(prisma, id);
+    const rows = sortCohortRows(filterCohortRows(all, { q, run, band }), sort, dir);
+    res.json({ rows: rows.slice(offset, offset + limit), total: rows.length, all: all.length });
+  });
+
+  router.post('/:id/submissions', async (req, res) => {
+    const { id } = CohortIdParamsSchema.parse(req.params);
+    const { rows } = BulkSubmissionsSchema.parse(req.body ?? {});
+    await findCohort(id);
+    const key = (r: {
+      submitterName: string;
+      repoUrl: string | null;
+      branch?: string | null;
+      commitSha?: string | null;
+    }) =>
+      [r.submitterName.toLowerCase(), r.repoUrl, r.branch ?? '', r.commitSha ?? ''].join('\u0000');
+    const existing = await prisma.submission.findMany({
+      where: { cohortId: id },
+      select: { submitterName: true, repoUrl: true, branch: true, commitSha: true },
+    });
+    const seen = new Set(existing.map(key));
+    const results: Array<{
+      index: number;
+      status: 'created' | 'skipped' | 'invalid' | 'failed';
+      evaluationId?: string;
+      message?: string;
+    }> = [];
+    for (const [index, raw] of rows.entries()) {
+      const parsed = BulkSubmissionRowSchema.safeParse(raw);
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        results.push({
+          index,
+          status: 'invalid',
+          message: issue ? `${issue.path.join('.')}: ${issue.message}` : 'Invalid row',
+        });
+        continue;
+      }
+      const k = key(parsed.data);
+      if (seen.has(k)) {
+        results.push({ index, status: 'skipped', message: 'Already in this cohort' });
+        continue;
+      }
+      seen.add(k);
+      const created = await prisma.submission.create({
+        data: {
+          ...parsed.data,
+          source: 'url',
+          orgId,
+          cohortId: id,
+          evaluations: { create: { status: 'queued', stage: 'ingest' } },
+        },
+        include: { evaluations: true },
+      });
+      const evaluationId = created.evaluations[0]!.id;
+      try {
+        await enqueueStage(deps.queue, { evaluationId, orgId, stage: 'ingest' });
+        results.push({ index, status: 'created', evaluationId });
+      } catch (err) {
+        deps.logger.error({ err, evaluationId }, 'failed to queue submission');
+        await prisma.evaluation.update({
+          where: { id: evaluationId },
+          data: { status: 'failed', finishedAt: new Date() },
+        });
+        results.push({ index, status: 'failed', evaluationId, message: 'Could not be queued' });
+      }
+    }
+    const count = (s: string) => results.filter((r) => r.status === s).length;
+    res.status(207).json({
+      created: count('created'),
+      skipped: count('skipped'),
+      invalid: count('invalid'),
+      failed: count('failed'),
+      results,
+    });
+  });
+
+  router.put('/:id/rubric', async (req, res) => {
+    const { id } = CohortIdParamsSchema.parse(req.params);
+    const body = UpdateRubricSchema.parse(req.body ?? {});
+    const problem = weightsProblem(body.weights);
+    if (problem) throw new HttpError(400, 'invalid_weights', problem);
+    const cohort = await findCohort(id);
+    await refuseIfRescoring(id);
+    const inherited = cohort.rubric ?? (await orgDefaultRubric());
+    const parsed = RubricThresholdsSchema.safeParse(inherited?.thresholds);
+    const thresholds =
+      body.thresholds ?? (parsed.success ? parsed.data : DEFAULT_RUBRIC.thresholds);
+    const { rubric, weights } = await customRubric(prisma, orgId, body.weights, thresholds);
+    await prisma.$transaction([
+      prisma.cohort.update({ where: { id }, data: { rubricId: rubric.id } }),
+      prisma.auditLog.create({
+        data: {
+          orgId,
+          action: 'cohort.rubric_changed',
+          target: id,
+          before: cohort.rubric
+            ? { name: cohort.rubric.name, version: cohort.rubric.version }
+            : { name: 'inherited' },
+          after: { name: rubric.name, version: rubric.version, weights },
+        },
+      }),
+    ]);
+    res.status(202).json({ rescore: rescoreView(await startRescore(id)) });
+  });
+
+  router.delete('/:id/rubric', async (req, res) => {
+    const { id } = CohortIdParamsSchema.parse(req.params);
+    const cohort = await findCohort(id);
+    if (!cohort.rubricId) {
+      res.json({ rescore: null });
+      return;
+    }
+    await refuseIfRescoring(id);
+    await prisma.$transaction([
+      prisma.cohort.update({ where: { id }, data: { rubricId: null } }),
+      prisma.auditLog.create({
+        data: {
+          orgId,
+          action: 'cohort.rubric_changed',
+          target: id,
+          before: { name: cohort.rubric?.name, version: cohort.rubric?.version },
+          after: { name: 'inherited' },
+        },
+      }),
+    ]);
+    res.status(202).json({ rescore: rescoreView(await startRescore(id)) });
+  });
+
+  router.get('/:id/rescore', async (req, res) => {
+    const { id } = CohortIdParamsSchema.parse(req.params);
+    await findCohort(id);
+    const rescore = await prisma.cohortRescore.findFirst({
+      where: { cohortId: id },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json({ rescore: rescoreView(rescore) });
+  });
+
+  router.get('/:id/export.csv', async (req, res) => {
+    const { id } = CohortIdParamsSchema.parse(req.params);
+    const { format, q, run, band, sort, dir } = CohortExportQuerySchema.parse(req.query);
+    const cohort = await findCohort(id);
+    const rows = sortCohortRows(
+      filterCohortRows(await loadCohortRows(prisma, id), { q, run, band }),
+      sort,
+      dir,
+    );
+    res
+      .status(200)
+      .set({
+        'content-type': 'text/csv; charset=utf-8',
+        'content-disposition': `attachment; filename="${safeFileName(cohort.name)}-${format}.csv"`,
+        'x-codelens-left-out': String(unmatchedForLms(rows, format).length),
+        'cache-control': 'no-store',
+      })
+      .send(cohortCsv(rows, format));
+  });
+
+  return router;
+}

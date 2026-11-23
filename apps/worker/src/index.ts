@@ -9,7 +9,9 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { createApiTestStage } from './api-test';
 import { createIngestStage, evaluationWorkDir } from './ingest';
+import { queueEvaluationWebhook } from '@codelens/report';
 import { createPipelineWorker, DEFAULT_WORKER_CONCURRENCY, type StageHandlers } from './pipeline';
+import { createReportsWorker } from './reports';
 import { createRuntimeStage } from './runtime';
 import { createReviewStage } from './review';
 import { createScoringStage } from './scoring';
@@ -30,7 +32,10 @@ const env = parseEnv(
   process.env,
 );
 
-const { logger, storage, queue, secrets, onShutdown } = createServerContext('worker', env);
+const { logger, storage, queue, reportsQueue, secrets, onShutdown } = createServerContext(
+  'worker',
+  env,
+);
 
 // SANDBOX_RUNTIME, SANDBOX_DOCKER and SANDBOX_DEADLINE_MS are read by the sandbox package.
 const sandbox = sandboxConfigFromEnv(process.env);
@@ -73,6 +78,9 @@ const worker = createPipelineWorker({
     onFinished: async (evaluationId) => {
       await rm(evaluationWorkDir(env.WORK_DIR, evaluationId), { recursive: true, force: true });
       await reapSandboxes(sandbox.docker, { evaluationId });
+      await queueEvaluationWebhook({ prisma, reportsQueue }, evaluationId).catch((err) =>
+        logger.warn({ err, evaluationId }, 'could not queue the evaluation webhook'),
+      );
     },
   },
   redisUrl: env.REDIS_URL,
@@ -106,6 +114,24 @@ vivaWorker.on('failed', (job, err) =>
 );
 vivaWorker.on('error', (err) => logger.error({ err }, 'viva worker error'));
 
+// PDFs, cohort re-scores and webhooks.
+const reportsWorker = createReportsWorker({
+  deps: {
+    prisma,
+    storage,
+    logger,
+    reportsQueue,
+    secrets,
+    chromiumPath: process.env.PDF_CHROMIUM_PATH || undefined,
+  },
+  redisUrl: env.REDIS_URL,
+  prefix: env.QUEUE_PREFIX,
+});
+reportsWorker.on('failed', (job, err) =>
+  logger.warn({ err, reportsJob: job?.data.kind }, 'reports job attempt failed'),
+);
+reportsWorker.on('error', (err) => logger.error({ err }, 'reports worker error'));
+
 // Crash safety: remove sandboxes a previous (crashed) worker left behind, now and every 5 minutes.
 const reap = () =>
   reapSandboxes(sandbox.docker)
@@ -117,5 +143,6 @@ setInterval(reap, 5 * 60_000).unref();
 onShutdown(
   () => worker.close(),
   () => vivaWorker.close(),
+  () => reportsWorker.close(),
   () => prisma.$disconnect(),
 );
