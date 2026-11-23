@@ -1,7 +1,7 @@
 /**
  * The evaluator's score page: total and band, red flags, each category's raw metrics, formula
  * and evidence, weights to edit (re-scores without re-running), and per-category overrides
- * with a mandatory note. A basic page until the report UI (Phase 14).
+ * with a mandatory note.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from '../api';
