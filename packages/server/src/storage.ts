@@ -1,4 +1,5 @@
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
@@ -101,6 +102,15 @@ export function createStorage(cfg: StorageConfig) {
         if (isNotFound(err)) return false;
         throw err;
       }
+    },
+
+    /** Server-side copy within the bucket; keeps the bytes and content type. */
+    async copy(fromKey: string, toKey: string) {
+      const source = fromKey.split('/').map(encodeURIComponent).join('/');
+      await client.send(
+        new CopyObjectCommand({ Bucket, Key: toKey, CopySource: `${Bucket}/${source}` }),
+      );
+      return toKey;
     },
 
     async delete(key: string) {

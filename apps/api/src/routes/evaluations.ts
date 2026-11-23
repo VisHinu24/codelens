@@ -284,7 +284,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
     const sealed = sealEnv(env);
     const rerun = await createEnvRerun(
       { prisma, storage, orgId },
-      { id, submissionId: evaluation.submissionId, statuses },
+      { id, submissionId: evaluation.submissionId, rubricId: evaluation.rubricId, statuses },
       sealed,
     );
     await enqueueOrFail(rerun.id, ENV_RERUN_FROM, 're-run');
