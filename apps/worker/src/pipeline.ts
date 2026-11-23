@@ -47,6 +47,8 @@ export type StageContext = {
   saveFeatureMap: (features: FeatureRecord[]) => Promise<void>;
   /** Replaces the evaluation's viva questions (M8); its sessions, answers and grades go with them. */
   saveVivaQuestions: (questions: VivaQuestionRecord[]) => Promise<void>;
+  /** Whether the project ran, and the root cause when it didn't (M4). */
+  saveRunResult: (result: 'running' | 'partial' | 'failed', cause: string | null) => Promise<void>;
 };
 
 export type VivaQuestionRecord = {
@@ -232,6 +234,15 @@ export async function processStageJob(deps: PipelineDeps, job: Job<EvaluationJob
             })),
           }),
         ]);
+      },
+      saveRunResult: async (result, cause) => {
+        await deps.prisma.evaluation.update({
+          where: { id: evaluationId },
+          data: {
+            runResult: result === 'partial' ? 'partially_running' : result,
+            failureReason: cause?.slice(0, 1000) ?? null,
+          },
+        });
       },
       saveVivaQuestions: async (questions) => {
         await deps.prisma.$transaction([

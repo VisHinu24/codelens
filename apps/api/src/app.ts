@@ -4,6 +4,7 @@ import { pinoHttp } from 'pino-http';
 import { errorHandler } from './errors';
 import { rateLimit } from './rate-limit';
 import { evaluationsRouter, type EvaluationRouteDeps } from './routes/evaluations';
+import { reportsRouter } from './routes/reports';
 import { scoresRouter } from './routes/scores';
 import { vivaRouters, type VivaRouteDeps } from './routes/viva';
 
@@ -61,6 +62,7 @@ export function createApp(deps: AppDeps) {
   app.use('/evaluations', evaluationsRouter(deps));
   app.use('/evaluations', viva.evaluator);
   app.use('/evaluations', scoresRouter(deps));
+  app.use('/evaluations', reportsRouter(deps));
   app.use('/viva', viva.student);
 
   app.use((_req, res) => {

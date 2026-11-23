@@ -105,6 +105,10 @@ async function save(ctx: StageContext, run: ProjectRun): Promise<StageOutcome> {
   });
   await ctx.saveFindings('M3a', m3a.findings);
   await ctx.saveFindings('M4', m4.findings);
+  await ctx.saveRunResult(
+    run.status,
+    run.status === 'running' ? null : (run.causes[0]?.detail ?? null),
+  );
   const evidenceKey = await ctx.storage.putJson(ctx.keys.runtimeFile('evidence.json'), [
     ...m3a.evidence,
     ...m4.evidence,

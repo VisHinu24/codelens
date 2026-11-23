@@ -10,3 +10,4 @@ export * from './env';
 export * from './api';
 export * from './findings-builder';
 export * from './viva';
+export * from './report';

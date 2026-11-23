@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@codelens/db": "*",
+    "@codelens/report": "*",
     "@codelens/scoring": "*",
     "@codelens/server": "*",
     "@codelens/shared": "*",
