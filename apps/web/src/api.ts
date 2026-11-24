@@ -16,6 +16,11 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   });
   const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+  // The session ended (expired, signed out elsewhere): back to sign-in, then here again.
+  if (res.status === 401 && !path.startsWith('/auth/') && window.location.pathname !== '/sign-in') {
+    const back = window.location.pathname + window.location.search;
+    window.location.assign(`/sign-in?next=${encodeURIComponent(back)}`);
+  }
   if (!res.ok)
     throw new ApiError(
       res.status,

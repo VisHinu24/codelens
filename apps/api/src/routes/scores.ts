@@ -24,6 +24,7 @@ import {
 } from '@codelens/shared';
 import { Router } from 'express';
 import { HttpError } from '../errors';
+import { currentOrg, policy } from '../auth/policy';
 import { customRubric } from '../rubrics';
 
 export type ScoreRouteDeps = { prisma: PrismaClient; logger: Logger; orgId: string };
@@ -38,7 +39,7 @@ export const CATEGORY_LABEL: Record<ScoreCategory, string> = {
 };
 
 export function scoresRouter(deps: ScoreRouteDeps) {
-  const { prisma, orgId } = deps;
+  const { prisma } = deps;
   const router = Router();
 
   async function findEvaluation(id: string) {
@@ -46,7 +47,7 @@ export function scoresRouter(deps: ScoreRouteDeps) {
       where: { id },
       include: { submission: { select: { orgId: true } } },
     });
-    if (!evaluation || evaluation.submission.orgId !== orgId)
+    if (!evaluation || evaluation.submission.orgId !== currentOrg())
       throw new HttpError(404, 'not_found', 'Evaluation not found');
     return evaluation;
   }
@@ -133,13 +134,13 @@ export function scoresRouter(deps: ScoreRouteDeps) {
     return evaluation;
   }
 
-  router.get('/:id/score', async (req, res) => {
+  router.get('/:id/score', policy('report.read'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     res.json(await view(id));
   });
 
   /** Weights for this evaluation: reuses an identical custom rubric or adds a new version. */
-  router.put('/:id/score/rubric', async (req, res) => {
+  router.put('/:id/score/rubric', policy('score.manage'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     const body = UpdateRubricSchema.parse(req.body ?? {});
     const problem = weightsProblem(body.weights);
@@ -147,7 +148,7 @@ export function scoresRouter(deps: ScoreRouteDeps) {
     await requireScored(id);
     const before = await resolveRubric(prisma, id);
     const thresholds = body.thresholds ?? before.thresholds;
-    const { rubric, weights } = await customRubric(prisma, orgId, body.weights, thresholds);
+    const { rubric, weights } = await customRubric(prisma, currentOrg(), body.weights, thresholds);
     if (before.id === rubric.id) {
       res.json(await view(id)); // already in use: nothing changes
       return;
@@ -156,7 +157,7 @@ export function scoresRouter(deps: ScoreRouteDeps) {
       prisma.evaluation.update({ where: { id }, data: { rubricId: rubric.id } }),
       prisma.auditLog.create({
         data: {
-          orgId,
+          orgId: currentOrg(),
           evaluationId: id,
           action: 'score.rubric_changed',
           target: 'rubric',
@@ -170,7 +171,7 @@ export function scoresRouter(deps: ScoreRouteDeps) {
   });
 
   /** Back to the inherited rubric (cohort, org default or CodeLens default). */
-  router.delete('/:id/score/rubric', async (req, res) => {
+  router.delete('/:id/score/rubric', policy('score.manage'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     const evaluation = await requireScored(id);
     if (evaluation.rubricId) {
@@ -179,7 +180,7 @@ export function scoresRouter(deps: ScoreRouteDeps) {
       const after = await resolveRubric(prisma, id);
       await prisma.auditLog.create({
         data: {
-          orgId,
+          orgId: currentOrg(),
           evaluationId: id,
           action: 'score.rubric_reset',
           target: 'rubric',
@@ -192,7 +193,7 @@ export function scoresRouter(deps: ScoreRouteDeps) {
     res.json(await view(id));
   });
 
-  router.put('/:id/score/categories/:category', async (req, res) => {
+  router.put('/:id/score/categories/:category', policy('score.manage'), async (req, res) => {
     const { id, category } = ScoreCategoryParamsSchema.parse(req.params);
     EvaluationIdParamsSchema.parse({ id });
     const body = OverrideScoreSchema.parse(req.body ?? {});
@@ -219,7 +220,7 @@ export function scoresRouter(deps: ScoreRouteDeps) {
       }),
       prisma.auditLog.create({
         data: {
-          orgId,
+          orgId: currentOrg(),
           evaluationId: id,
           action: body.raw === null ? 'score.override_removed' : 'score.override',
           target: category,

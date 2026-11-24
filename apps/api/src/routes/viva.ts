@@ -22,6 +22,7 @@ import { Router } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { HttpError } from '../errors';
+import { currentOrg, policy } from '../auth/policy';
 
 export type VivaRouteDeps = {
   prisma: PrismaClient;
@@ -68,14 +69,14 @@ const sessionView = (s: VivaSession) => ({
 });
 
 export function vivaRouters(deps: VivaRouteDeps) {
-  const { prisma, orgId } = deps;
+  const { prisma } = deps;
 
   async function findEvaluation(id: string) {
     const evaluation = await prisma.evaluation.findUnique({
       where: { id },
       include: { submission: true },
     });
-    if (!evaluation || evaluation.submission.orgId !== orgId)
+    if (!evaluation || evaluation.submission.orgId !== currentOrg())
       throw new HttpError(404, 'not_found', 'Evaluation not found');
     return evaluation;
   }
@@ -86,7 +87,15 @@ export function vivaRouters(deps: VivaRouteDeps) {
       return false;
     }
     try {
-      await enqueueVivaGrading(deps.vivaQueue, { sessionId, orgId });
+      // Students submit without signing in, so the org comes from the session's evaluation.
+      const { evaluation } = await prisma.vivaSession.findUniqueOrThrow({
+        where: { id: sessionId },
+        select: { evaluation: { select: { submission: { select: { orgId: true } } } } },
+      });
+      await enqueueVivaGrading(deps.vivaQueue, {
+        sessionId,
+        orgId: evaluation.submission.orgId,
+      });
       return true;
     } catch (err) {
       deps.logger.error({ err, sessionId }, 'failed to queue viva grading');
@@ -123,7 +132,7 @@ export function vivaRouters(deps: VivaRouteDeps) {
   // ---- Evaluator: /evaluations/:id/viva...
   const evaluator = Router();
 
-  evaluator.get('/:id/viva', async (req, res) => {
+  evaluator.get('/:id/viva', policy('viva.manage'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     await findEvaluation(id);
     const [questions, sessions] = await Promise.all([
@@ -168,7 +177,7 @@ export function vivaRouters(deps: VivaRouteDeps) {
     });
   });
 
-  evaluator.post('/:id/viva/sessions', async (req, res) => {
+  evaluator.post('/:id/viva/sessions', policy('viva.manage'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     const body = CreateVivaSessionSchema.parse(req.body ?? {});
     await findEvaluation(id);
@@ -226,7 +235,7 @@ export function vivaRouters(deps: VivaRouteDeps) {
     res.status(201).json({ ...sessionView(session), token, studentPath: `/viva/${token}` });
   });
 
-  evaluator.patch('/:id/viva/questions/:questionId', async (req, res) => {
+  evaluator.patch('/:id/viva/questions/:questionId', policy('viva.manage'), async (req, res) => {
     const { id, questionId } = VivaQuestionParamsSchema.parse(req.params);
     const body = OverrideVivaGradeSchema.parse(req.body ?? {});
     const evaluation = await findEvaluation(id);
@@ -235,7 +244,7 @@ export function vivaRouters(deps: VivaRouteDeps) {
     // An override changes the Understanding score, so it is audited like a score override.
     const audit = prisma.auditLog.create({
       data: {
-        orgId,
+        orgId: currentOrg(),
         evaluationId: id,
         action: body.grade === null ? 'viva.grade_override_removed' : 'viva.grade_override',
         target: `question ${q.position}`,
@@ -276,7 +285,7 @@ export function vivaRouters(deps: VivaRouteDeps) {
     });
   });
 
-  evaluator.post('/:id/viva/sessions/:sessionId/grade', async (req, res) => {
+  evaluator.post('/:id/viva/sessions/:sessionId/grade', policy('viva.manage'), async (req, res) => {
     const { id, sessionId } = SessionParamsSchema.parse(req.params);
     await findEvaluation(id);
     const s = await prisma.vivaSession.findFirst({ where: { id: sessionId, evaluationId: id } });

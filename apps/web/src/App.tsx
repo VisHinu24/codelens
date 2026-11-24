@@ -1,5 +1,6 @@
 import { Link, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { AppShell } from './app/AppShell';
+import { SignInPage } from './auth/SignInPage';
 import { CohortPage } from './cohorts/CohortPage';
 import { CohortsPage } from './cohorts/CohortsPage';
 import { IntegrationsPage } from './cohorts/IntegrationsPage';
@@ -71,6 +72,7 @@ export function App() {
       {/* The student's page has no evaluator navigation. */}
       <Route path="/viva/:token" element={<StudentVivaRoute />} />
       <Route path="/shared/:token" element={<SharedReportPage />} />
+      <Route path="/sign-in" element={<SignInPage />} />
       <Route element={<AppShell />}>
         <Route index element={<Navigate to="/evaluations" replace />} />
         <Route path="/evaluations" element={<EvaluationsPage />} />

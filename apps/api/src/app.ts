@@ -4,6 +4,7 @@ import express from 'express';
 import { pinoHttp } from 'pino-http';
 import { devAuthConfig, type AuthConfig } from './auth/config';
 import { loadSession } from './auth/context';
+import { policy, publicRouter, sameOrigin } from './auth/policy';
 import { authRouter } from './auth/routes';
 import { errorHandler } from './errors';
 import { rateLimit } from './rate-limit';
@@ -38,10 +39,12 @@ export function createApp(deps: AppDeps) {
       serializers: { req: redactedRequest },
     }),
   );
-  // A class list of 500 rows is larger than any other request body.
-  app.post('/cohorts/:id/submissions', express.json({ limit: '512kb' }));
-  app.use(express.json({ limit: '100kb' }));
+  const auth = deps.auth ?? devAuthConfig();
   app.use(loadSession(deps.prisma));
+  app.use(sameOrigin(auth.appOrigin));
+  // A class list of 500 rows is larger than any other request body.
+  app.post('/cohorts/:id/submissions', policy('cohort.manage'), express.json({ limit: '512kb' }));
+  app.use(express.json({ limit: '100kb' }));
 
   app.get('/health', async (_req, res) => {
     const [database, queue] = await Promise.all([
@@ -81,16 +84,18 @@ export function createApp(deps: AppDeps) {
     // Links are guessable only by brute force; this makes that pointless.
     app.use('/shared', rateLimit({ max: 60, windowMs: 60_000 }));
   }
-  app.use('/auth', authRouter({ ...deps, auth: deps.auth ?? devAuthConfig() }));
+  // Public: sign-in itself, and links that carry their own secret token.
+  app.use('/auth', publicRouter(authRouter({ ...deps, auth })));
   const viva = vivaRouters(deps);
+  app.use('/viva', publicRouter(viva.student));
+  app.use('/shared', publicRouter(sharedRouter(deps)));
+  // Everything else declares a policy on each route (checked by tests/integration/routes).
   app.use('/evaluations', evaluationsRouter(deps));
   app.use('/evaluations', viva.evaluator);
   app.use('/evaluations', scoresRouter(deps));
   app.use('/evaluations', reportsRouter(deps));
-  app.use('/viva', viva.student);
   app.use('/cohorts', cohortsRouter(deps));
   app.use('/webhooks', webhooksRouter(deps));
-  app.use('/shared', sharedRouter(deps));
   if (deps.remote)
     app.use('/dev/remote-evaluations', remoteRouter({ ...deps, remote: deps.remote }));
 

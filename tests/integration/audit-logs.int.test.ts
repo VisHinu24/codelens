@@ -16,7 +16,7 @@ import {
 import { parseEnv, ServerEnvSchema } from '@codelens/shared';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
-import request from 'supertest';
+import { signedIn } from './session';
 import { afterAll, describe, expect, it } from 'vitest';
 
 const env = parseEnv(ServerEnvSchema, process.env);
@@ -37,6 +37,7 @@ const destination = new Writable({
 });
 const logger = createLogger('test', { level: 'info', destination });
 const app = createApp({ prisma, queue, storage, logger, orgId });
+const api = await signedIn(app);
 
 afterAll(async () => {
   await queue.close();
@@ -53,9 +54,9 @@ describe('request logs', () => {
 
   it('never writes a link token into the log', async () => {
     const token = randomBytes(24).toString('base64url');
-    await request(app).get(`/shared/${token}`);
-    await request(app).get(`/viva/${token}`);
-    await request(app).post(`/viva/${token}/start`);
+    await api.get(`/shared/${token}`);
+    await api.get(`/viva/${token}`);
+    await api.post(`/viva/${token}/start`);
     const log = lines.join('');
     expect(log).toContain('/shared/[redacted]');
     expect(log).toContain('/viva/[redacted]');

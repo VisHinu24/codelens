@@ -1,6 +1,10 @@
-import { List, Menu, Moon, Plug, Plus, Sun, Users, X } from 'lucide-react';
+import type { UserRoleName } from '@codelens/shared';
+import { useQueryClient } from '@tanstack/react-query';
+import { List, LogOut, Menu, Moon, Plug, Plus, Sun, Users, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { api } from '../api';
+import { useAuth } from '../auth/useAuth';
 
 type Theme = 'dark' | 'light';
 const THEME_KEY = 'codelens-theme';
@@ -9,11 +13,18 @@ function initialTheme(): Theme {
   return document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
 }
 
+const STAFF: UserRoleName[] = ['admin', 'evaluator'];
 const NAV = [
-  { to: '/evaluations/new', label: 'New evaluation', icon: Plus, end: true },
-  { to: '/evaluations', label: 'Evaluations', icon: List, end: false },
-  { to: '/cohorts', label: 'Cohorts', icon: Users, end: false },
-  { to: '/integrations', label: 'Grades and webhooks', icon: Plug, end: true },
+  { to: '/evaluations/new', label: 'New evaluation', icon: Plus, end: true, roles: STAFF },
+  { to: '/evaluations', label: 'Evaluations', icon: List, end: false, roles: STAFF },
+  { to: '/cohorts', label: 'Cohorts', icon: Users, end: false, roles: STAFF },
+  {
+    to: '/integrations',
+    label: 'Grades and webhooks',
+    icon: Plug,
+    end: true,
+    roles: ['admin'] as UserRoleName[],
+  },
 ];
 
 function Logo() {
@@ -31,7 +42,9 @@ function Logo() {
 export function AppShell() {
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [open, setOpen] = useState(false);
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const me = useAuth();
+  const client = useQueryClient();
 
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
@@ -45,6 +58,18 @@ export function AppShell() {
 
   // "New evaluation" lives under /evaluations, so it must not also light up "Evaluations".
   const isNew = pathname === '/evaluations/new';
+
+  if (me.isPending) return <div className="min-h-screen bg-bg" />;
+  if (!me.data) {
+    return <Navigate to={`/sign-in?next=${encodeURIComponent(pathname + search)}`} replace />;
+  }
+  const user = me.data;
+
+  async function signOut() {
+    await api('/auth/logout', { method: 'POST' }).catch(() => {});
+    client.clear();
+    window.location.assign('/sign-in');
+  }
 
   return (
     <div className="min-h-screen md:grid md:grid-cols-[256px_minmax(0,1fr)]">
@@ -65,29 +90,48 @@ export function AppShell() {
         <div className={`${open ? 'flex' : 'hidden'} basis-full flex-col pb-2 md:flex md:flex-1`}>
           <div className="mt-5 mb-2 px-2 text-xs text-side-fg-2">Evaluate</div>
           <nav className="grid gap-0.5">
-            {NAV.map(({ to, label, icon: Icon, end }) => (
-              <NavLink
-                key={to}
-                to={to}
-                end={end}
-                className={({ isActive }) => {
-                  const active = isActive && !(to === '/evaluations' && isNew);
-                  return `flex h-9 items-center gap-2.5 rounded-lg px-2 transition-colors duration-150 ${
-                    active
-                      ? 'bg-side-raised text-side-fg shadow-[inset_0_1px_0_rgb(255_255_255/0.1)] [&>svg]:text-[#c6f432]'
-                      : 'text-side-fg-2 hover:bg-side-raised hover:text-side-fg'
-                  }`;
-                }}
-              >
-                <Icon size={16} strokeWidth={1.5} />
-                {label}
-              </NavLink>
-            ))}
+            {NAV.filter((n) => n.roles.includes(user.role)).map(
+              ({ to, label, icon: Icon, end }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={end}
+                  className={({ isActive }) => {
+                    const active = isActive && !(to === '/evaluations' && isNew);
+                    return `flex h-9 items-center gap-2.5 rounded-lg px-2 transition-colors duration-150 ${
+                      active
+                        ? 'bg-side-raised text-side-fg shadow-[inset_0_1px_0_rgb(255_255_255/0.1)] [&>svg]:text-[#c6f432]'
+                        : 'text-side-fg-2 hover:bg-side-raised hover:text-side-fg'
+                    }`;
+                  }}
+                >
+                  <Icon size={16} strokeWidth={1.5} />
+                  {label}
+                </NavLink>
+              ),
+            )}
           </nav>
+          <div className="mt-4 flex items-center gap-2 border-t border-side-line px-2 pt-3 md:mt-auto">
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[13px]">{user.name ?? user.email}</div>
+              <div className="truncate text-xs text-side-fg-2">
+                {user.role} · {user.orgName}
+              </div>
+            </div>
+            <button
+              type="button"
+              aria-label="Sign out"
+              title="Sign out"
+              onClick={() => void signOut()}
+              className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-side-fg-2 transition-colors duration-150 hover:bg-side-raised hover:text-side-fg"
+            >
+              <LogOut size={16} strokeWidth={1.5} />
+            </button>
+          </div>
           <div
             role="group"
             aria-label="Theme"
-            className="mt-4 grid grid-cols-2 gap-0.5 rounded-lg bg-side-raised p-0.5 md:mt-auto"
+            className="mt-3 grid grid-cols-2 gap-0.5 rounded-lg bg-side-raised p-0.5"
           >
             {(
               [

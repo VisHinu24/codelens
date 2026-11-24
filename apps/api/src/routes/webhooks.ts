@@ -6,22 +6,23 @@ import { CreateWebhookSchema, WebhookParamsSchema, type WebhookView } from '@cod
 import { Router } from 'express';
 import { randomBytes } from 'node:crypto';
 import { HttpError } from '../errors';
+import { currentOrg, policy } from '../auth/policy';
 
 export type WebhookRouteDeps = { prisma: PrismaClient; orgId: string; secrets?: SecretBox };
 
 export function webhooksRouter(deps: WebhookRouteDeps) {
-  const { prisma, orgId } = deps;
+  const { prisma } = deps;
   const router = Router();
 
   async function findEndpoint(id: string) {
-    const endpoint = await prisma.webhookEndpoint.findFirst({ where: { id, orgId } });
+    const endpoint = await prisma.webhookEndpoint.findFirst({ where: { id, orgId: currentOrg() } });
     if (!endpoint) throw new HttpError(404, 'not_found', 'Webhook not found');
     return endpoint;
   }
 
-  router.get('/', async (_req, res) => {
+  router.get('/', policy('webhook.manage'), async (_req, res) => {
     const rows = await prisma.webhookEndpoint.findMany({
-      where: { orgId },
+      where: { orgId: currentOrg() },
       orderBy: { createdAt: 'desc' },
       include: { deliveries: { orderBy: { createdAt: 'desc' }, take: 1 } },
     });
@@ -42,7 +43,7 @@ export function webhooksRouter(deps: WebhookRouteDeps) {
     res.json({ items });
   });
 
-  router.post('/', async (req, res) => {
+  router.post('/', policy('webhook.manage'), async (req, res) => {
     const body = CreateWebhookSchema.parse(req.body ?? {});
     if (!deps.secrets) {
       throw new HttpError(
@@ -56,7 +57,7 @@ export function webhooksRouter(deps: WebhookRouteDeps) {
     const secret = `whsec_${randomBytes(24).toString('base64url')}`;
     const endpoint = await prisma.webhookEndpoint.create({
       data: {
-        orgId,
+        orgId: currentOrg(),
         url: url.toString(),
         events: body.events,
         secretSealed: deps.secrets.seal({ secret }),
@@ -65,14 +66,14 @@ export function webhooksRouter(deps: WebhookRouteDeps) {
     res.status(201).json({ id: endpoint.id, url: endpoint.url, events: endpoint.events, secret });
   });
 
-  router.delete('/:id', async (req, res) => {
+  router.delete('/:id', policy('webhook.manage'), async (req, res) => {
     const { id } = WebhookParamsSchema.parse(req.params);
     await findEndpoint(id);
     await prisma.webhookEndpoint.delete({ where: { id } });
     res.status(204).end();
   });
 
-  router.get('/:id/deliveries', async (req, res) => {
+  router.get('/:id/deliveries', policy('webhook.manage'), async (req, res) => {
     const { id } = WebhookParamsSchema.parse(req.params);
     await findEndpoint(id);
     const rows = await prisma.webhookDelivery.findMany({

@@ -13,3 +13,4 @@ export * from './viva';
 export * from './report';
 export * from './cohort';
 export * from './auth';
+export * from './policy';

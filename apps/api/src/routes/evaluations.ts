@@ -37,6 +37,7 @@ import { tmpdir } from 'node:os';
 import { canRerunWithEnv, createEnvRerun, ENV_RERUN_FROM } from '../env-rerun';
 import type { z } from 'zod';
 import { HttpError } from '../errors';
+import { currentAuth, currentOrg, policy, withAuth } from '../auth/policy';
 import { customRubric } from '../rubrics';
 
 export type EvaluationRouteDeps = {
@@ -155,7 +156,7 @@ function toView(evaluation: Evaluation & { submission: Submission }): Evaluation
 }
 
 export function evaluationsRouter(deps: EvaluationRouteDeps) {
-  const { prisma, queue, storage, orgId } = deps;
+  const { prisma, queue, storage } = deps;
   const router = Router();
 
   /** Encrypted values + key names for the submission row, or nothing when none were given. */
@@ -173,14 +174,14 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
 
   async function assertCohort(cohortId: string | undefined) {
     if (!cohortId) return;
-    const cohort = await prisma.cohort.findFirst({ where: { id: cohortId, orgId } });
+    const cohort = await prisma.cohort.findFirst({ where: { id: cohortId, orgId: currentOrg() } });
     if (!cohort) throw new HttpError(400, 'unknown_cohort', 'Cohort not found');
   }
 
   /** Queues `stage`; if the queue is down, marks the evaluation failed and answers 503. */
   async function enqueueOrFail(evaluationId: string, stage: StageName, what: string) {
     try {
-      await enqueueStage(queue, { evaluationId, orgId, stage });
+      await enqueueStage(queue, { evaluationId, orgId: currentOrg(), stage });
     } catch (err) {
       deps.logger.error({ err, evaluationId }, `failed to enqueue ${what}`);
       await prisma.evaluation.update({
@@ -206,20 +207,20 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
     if (!thresholds) {
       const cohort = cohortId
         ? await prisma.cohort.findFirst({
-            where: { id: cohortId, orgId },
+            where: { id: cohortId, orgId: currentOrg() },
             select: { rubric: true },
           })
         : null;
       const inherited =
         cohort?.rubric ??
         (await prisma.rubric.findFirst({
-          where: { orgId, isDefault: true },
+          where: { orgId: currentOrg(), isDefault: true },
           orderBy: { version: 'desc' },
         }));
       const parsed = RubricThresholdsSchema.safeParse(inherited?.thresholds);
       thresholds = parsed.success ? parsed.data : DEFAULT_RUBRIC.thresholds;
     }
-    const { rubric, weights } = await customRubric(prisma, orgId, input.weights, thresholds);
+    const { rubric, weights } = await customRubric(prisma, currentOrg(), input.weights, thresholds);
     return { id: rubric.id, name: rubric.name, version: rubric.version, weights };
   }
 
@@ -233,7 +234,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
     const created = await prisma.submission.create({
       data: {
         ...submission,
-        orgId,
+        orgId: currentOrg(),
         evaluations: {
           create: {
             status: 'queued',
@@ -243,7 +244,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
               ? {
                   auditLogs: {
                     create: {
-                      orgId,
+                      orgId: currentOrg(),
                       action: 'score.rubric_set_at_submission',
                       target: 'rubric',
                       after: {
@@ -302,7 +303,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
       const sealed = sealEnv(fields.env);
       const rubric = await submittedRubric(fields.rubric, fields.cohortId);
 
-      const zipKey = submissionZipKey(orgId, randomUUID());
+      const zipKey = submissionZipKey(currentOrg(), randomUUID());
       await storage.upload(zipKey, createReadStream(file.path), 'application/zip');
       await createAndEnqueue(
         res,
@@ -320,11 +321,13 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
     }
   }
 
-  router.post('/', async (req, res, next) => {
+  router.post('/', policy('evaluation.create'), async (req, res, next) => {
     if (req.is('multipart/form-data')) {
+      // The upload finishes in a stream callback, outside this request's context: carry it over.
+      const auth = currentAuth();
       upload.single('file')(req, res, (err?: unknown) => {
         if (err) return next(err);
-        createFromZip(req, res).catch(next);
+        withAuth(auth, () => createFromZip(req, res)).catch(next);
       });
       return;
     }
@@ -332,7 +335,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
   });
 
   /** This org's evaluations, newest first. */
-  router.get('/', async (req, res) => {
+  router.get('/', policy('evaluation.read'), async (req, res) => {
     const { status, cohortId, q, limit, cursor } = ListEvaluationsQuerySchema.parse(req.query);
     const search: Prisma.SubmissionWhereInput = q
       ? {
@@ -346,7 +349,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
     const rows = await prisma.evaluation.findMany({
       where: {
         ...(status ? { status } : {}),
-        submission: { orgId, ...(cohortId ? { cohortId } : {}), ...search },
+        submission: { orgId: currentOrg(), ...(cohortId ? { cohortId } : {}), ...search },
       },
       include: { submission: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -366,19 +369,19 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
       where: { id },
       include: { submission: true },
     });
-    if (!evaluation || evaluation.submission.orgId !== orgId) {
+    if (!evaluation || evaluation.submission.orgId !== currentOrg()) {
       throw new HttpError(404, 'not_found', 'Evaluation not found');
     }
     return evaluation;
   }
 
-  router.get('/:id', async (req, res) => {
+  router.get('/:id', policy('evaluation.read'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     res.json(toView(await findEvaluation(id)));
   });
 
   /** Resumes a failed evaluation from the stage that failed; finished stages are kept. */
-  router.post('/:id/retry', async (req, res) => {
+  router.post('/:id/retry', policy('evaluation.create'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     const evaluation = await findEvaluation(id);
     if (evaluation.status !== 'failed') {
@@ -395,7 +398,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
       where: { id },
       data: { status: 'queued', stage, finishedAt: null },
     });
-    await requeueStage(queue, { evaluationId: id, orgId, stage });
+    await requeueStage(queue, { evaluationId: id, orgId: currentOrg(), stage });
     res.status(202).json({ id, status: 'queued', resumeFrom: stage });
   });
 
@@ -403,7 +406,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
    * Supplies (or replaces) real .env values and re-runs only runtime and API testing: a new
    * evaluation reuses this one's ingest, static analysis and install results.
    */
-  router.put('/:id/env', async (req, res) => {
+  router.put('/:id/env', policy('evaluation.create'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     const { env } = SetEvaluationEnvSchema.parse(req.body ?? {});
     const evaluation = await findEvaluation(id);
@@ -420,7 +423,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
     }
     const sealed = sealEnv(env);
     const rerun = await createEnvRerun(
-      { prisma, storage, orgId },
+      { prisma, storage, orgId: currentOrg() },
       { id, submissionId: evaluation.submissionId, rubricId: evaluation.rubricId, statuses },
       sealed,
     );

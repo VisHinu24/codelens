@@ -17,6 +17,7 @@ import { Router } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { HttpError } from '../errors';
+import { currentOrg, policy } from '../auth/policy';
 
 export type ReportRouteDeps = {
   prisma: PrismaClient;
@@ -62,7 +63,7 @@ const safeFileName = (name: string) =>
     .slice(0, 60) || 'report';
 
 export function reportsRouter(deps: ReportRouteDeps) {
-  const { prisma, orgId } = deps;
+  const { prisma } = deps;
   const router = Router();
 
   async function requireEvaluation(id: string) {
@@ -70,41 +71,41 @@ export function reportsRouter(deps: ReportRouteDeps) {
       where: { id },
       select: { submission: { select: { orgId: true, submitterName: true } } },
     });
-    if (!row || row.submission.orgId !== orgId)
+    if (!row || row.submission.orgId !== currentOrg())
       throw new HttpError(404, 'not_found', 'Evaluation not found');
     return row.submission;
   }
 
   async function evaluatorReport(id: string) {
-    const report = await buildReport(deps, id, 'evaluator');
+    const report = await buildReport({ ...deps, orgId: currentOrg() }, id, 'evaluator');
     if (!report) throw new HttpError(404, 'not_found', 'Evaluation not found');
     return report;
   }
 
-  router.get('/:id/report', async (req, res) => {
+  router.get('/:id/report', policy('report.read'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     res.json(await evaluatorReport(id));
   });
 
-  router.get('/:id/evidence/:evidenceId', async (req, res) => {
+  router.get('/:id/evidence/:evidenceId', policy('report.read'), async (req, res) => {
     const { id, evidenceId } = EvidenceParamsSchema.parse(req.params);
     await requireEvaluation(id);
-    const item = await resolveEvidence(deps, id, evidenceId);
+    const item = await resolveEvidence({ ...deps, orgId: currentOrg() }, id, evidenceId);
     if (!item) throw new HttpError(404, 'evidence_unavailable', 'This evidence is unavailable');
     res.json(item);
   });
 
-  router.get('/:id/traces/:index', async (req, res) => {
+  router.get('/:id/traces/:index', policy('report.read'), async (req, res) => {
     const { id, index } = TraceParamsSchema.parse(req.params);
     await requireEvaluation(id);
-    const item = await resolveTrace(deps, id, index);
+    const item = await resolveTrace({ ...deps, orgId: currentOrg() }, id, index);
     if (!item) throw new HttpError(404, 'evidence_unavailable', 'This request is unavailable');
     res.json(item);
   });
 
   // ---- PDF
 
-  router.post('/:id/report/pdf', async (req, res) => {
+  router.post('/:id/report/pdf', policy('report.export'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     const report = await evaluatorReport(id);
     if (!deps.reportsQueue) {
@@ -128,7 +129,11 @@ export function reportsRouter(deps: ReportRouteDeps) {
       update: { status: 'queued', error: null },
     });
     try {
-      await enqueueReportsJob(deps.reportsQueue, { kind: 'pdf', exportId: row.id, orgId });
+      await enqueueReportsJob(deps.reportsQueue, {
+        kind: 'pdf',
+        exportId: row.id,
+        orgId: currentOrg(),
+      });
     } catch (err) {
       deps.logger.error({ err, evaluationId: id }, 'failed to queue PDF');
       await prisma.reportExport.update({
@@ -140,7 +145,7 @@ export function reportsRouter(deps: ReportRouteDeps) {
     res.status(202).json({ id: row.id, status: 'queued', error: null });
   });
 
-  router.get('/:id/report/pdf', async (req, res) => {
+  router.get('/:id/report/pdf', policy('report.export'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     const contentHash = reportHash(await evaluatorReport(id));
     const row = await prisma.reportExport.findUnique({
@@ -153,7 +158,7 @@ export function reportsRouter(deps: ReportRouteDeps) {
     );
   });
 
-  router.get('/:id/report/pdf/download', async (req, res) => {
+  router.get('/:id/report/pdf/download', policy('report.export'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     const report = await evaluatorReport(id);
     const row = await prisma.reportExport.findUnique({
@@ -174,7 +179,7 @@ export function reportsRouter(deps: ReportRouteDeps) {
 
   // ---- Read-only links
 
-  router.get('/:id/shares', async (req, res) => {
+  router.get('/:id/shares', policy('share.manage'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     await requireEvaluation(id);
     const rows = await prisma.reportShare.findMany({
@@ -184,7 +189,7 @@ export function reportsRouter(deps: ReportRouteDeps) {
     res.json({ items: rows.map(shareView) });
   });
 
-  router.post('/:id/shares', async (req, res) => {
+  router.post('/:id/shares', policy('share.manage'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     const body = CreateShareSchema.parse(req.body ?? {});
     await requireEvaluation(id);
@@ -196,7 +201,7 @@ export function reportsRouter(deps: ReportRouteDeps) {
       }),
       prisma.auditLog.create({
         data: {
-          orgId,
+          orgId: currentOrg(),
           evaluationId: id,
           action: 'share.created',
           target: body.audience,
@@ -208,7 +213,7 @@ export function reportsRouter(deps: ReportRouteDeps) {
     res.status(201).json({ ...shareView(share), token, path: `/shared/${token}` });
   });
 
-  router.delete('/:id/shares/:shareId', async (req, res) => {
+  router.delete('/:id/shares/:shareId', policy('share.manage'), async (req, res) => {
     const { id, shareId } = ShareParamsSchema.parse(req.params);
     await requireEvaluation(id);
     const share = await prisma.reportShare.findFirst({
@@ -220,7 +225,7 @@ export function reportsRouter(deps: ReportRouteDeps) {
         prisma.reportShare.update({ where: { id: shareId }, data: { revokedAt: new Date() } }),
         prisma.auditLog.create({
           data: {
-            orgId,
+            orgId: currentOrg(),
             evaluationId: id,
             action: 'share.revoked',
             target: share.audience,
@@ -236,7 +241,7 @@ export function reportsRouter(deps: ReportRouteDeps) {
 
 /** What someone holding a link can reach: exactly one audience-limited report. */
 export function sharedRouter(deps: ReportRouteDeps) {
-  const { prisma, orgId } = deps;
+  const { prisma } = deps;
   const router = Router();
 
   router.use((_req, res, next) => {
@@ -254,16 +259,16 @@ export function sharedRouter(deps: ReportRouteDeps) {
       where: { tokenHash: hashToken(token) },
       include: { evaluation: { select: { submission: { select: { orgId: true } } } } },
     });
-    // Unknown, expired and revoked links look the same.
-    if (
-      !share ||
-      share.revokedAt ||
-      share.expiresAt <= new Date() ||
-      share.evaluation.submission.orgId !== orgId
-    ) {
+    // Unknown, expired and revoked links look the same. The token alone decides: it is global.
+    if (!share || share.revokedAt || share.expiresAt <= new Date()) {
       throw new HttpError(404, 'not_found', 'This link is not valid');
     }
-    const report = await buildReport(deps, share.evaluationId, share.audience);
+    // The report is read in the org the shared evaluation belongs to.
+    const report = await buildReport(
+      { ...deps, orgId: share.evaluation.submission.orgId },
+      share.evaluationId,
+      share.audience,
+    );
     if (!report) throw new HttpError(404, 'not_found', 'This link is not valid');
     await prisma.reportShare.update({
       where: { id: share.id },

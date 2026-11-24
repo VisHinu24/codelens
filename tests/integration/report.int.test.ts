@@ -22,7 +22,7 @@ import {
   type ReportAudience,
 } from '@codelens/shared';
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
+import { signedIn, userIn } from './session';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const env = parseEnv(ServerEnvSchema, process.env);
@@ -32,6 +32,7 @@ const logger = createLogger('test', { level: 'silent' });
 const storage = createStorage(storageConfigFromEnv(env));
 const queue = createEvaluationQueue({ redisUrl: env.REDIS_URL, prefix, attempts: 1 });
 const app = createApp({ prisma, queue, storage, logger, orgId });
+const api = await signedIn(app);
 const deps = { prisma, storage, orgId };
 
 const CANARY = {
@@ -325,7 +326,7 @@ describe('report audiences', () => {
 
 describe('evidence', () => {
   it('returns a trace with credentials masked', async () => {
-    const res = await request(app).get(`/evaluations/${evaluationId}/evidence/${traceEvidence}`);
+    const res = await api.get(`/evaluations/${evaluationId}/evidence/${traceEvidence}`);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ kind: 'api_trace', case: 'valid' });
     const text = JSON.stringify(res.body);
@@ -343,24 +344,22 @@ describe('evidence', () => {
   });
 
   it('opens a request by index, and refuses bad or unknown ids', async () => {
-    const ok = await request(app).get(`/evaluations/${evaluationId}/traces/0`);
+    const ok = await api.get(`/evaluations/${evaluationId}/traces/0`);
     expect(ok.status).toBe(200);
     expect(JSON.stringify(ok.body)).not.toContain(PASSWORD);
-    expect((await request(app).get(`/evaluations/${evaluationId}/traces/9`)).status).toBe(404);
-    expect((await request(app).get(`/evaluations/${evaluationId}/evidence/nope`)).status).toBe(400);
+    expect((await api.get(`/evaluations/${evaluationId}/traces/9`)).status).toBe(404);
+    expect((await api.get(`/evaluations/${evaluationId}/evidence/nope`)).status).toBe(400);
     const unknown = `ev_file_${'0'.repeat(14)}`;
-    expect(
-      (await request(app).get(`/evaluations/${evaluationId}/evidence/${unknown}`)).status,
-    ).toBe(404);
+    expect((await api.get(`/evaluations/${evaluationId}/evidence/${unknown}`)).status).toBe(404);
   });
 
   it('is not reachable from another org', async () => {
-    const other = createApp({ prisma, queue, storage, logger, orgId: 'org_other' });
-    expect((await request(other).get(`/evaluations/${evaluationId}/report`)).status).toBe(404);
+    const otherApi = await signedIn(app, await userIn('org_other'));
+    expect((await otherApi.get(`/evaluations/${evaluationId}/report`)).status).toBe(404);
     expect(
-      (await request(other).get(`/evaluations/${evaluationId}/evidence/${traceEvidence}`)).status,
+      (await otherApi.get(`/evaluations/${evaluationId}/evidence/${traceEvidence}`)).status,
     ).toBe(404);
-    expect((await request(other).get(`/evaluations/${evaluationId}/traces/0`)).status).toBe(404);
+    expect((await otherApi.get(`/evaluations/${evaluationId}/traces/0`)).status).toBe(404);
   });
 });
 

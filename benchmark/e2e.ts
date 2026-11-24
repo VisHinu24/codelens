@@ -36,10 +36,16 @@ const deadlineAt = Date.now() + Number(args.deadline) * 60_000;
 const perEvalMs = Number(args.timeout) * 60_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Session cookie from the development login (the benchmark runs outside production). */
+let cookie = '';
+
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     method,
-    headers: body ? { 'content-type': 'application/json' } : {},
+    headers: {
+      ...(body ? { 'content-type': 'application/json' } : {}),
+      ...(cookie ? { cookie } : {}),
+    },
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
@@ -104,6 +110,17 @@ type Row = {
 };
 
 // A single remote evaluation is imported elsewhere on its own, so it gets no cohort.
+// Every route needs a session: sign in as the seeded admin.
+{
+  const res = await fetch(`${API}/auth/dev-login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: process.env.BENCH_USER ?? 'admin@codelens.local' }),
+  });
+  if (res.status !== 204) throw new Error(`Development login failed (${res.status})`);
+  cookie = (res.headers.get('set-cookie') ?? '').split(';')[0]!;
+}
+
 const cohort = args.url
   ? null
   : await call<{ id: string }>('POST', '/cohorts', {

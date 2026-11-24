@@ -25,7 +25,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import request from 'supertest';
+import { signedIn } from './session';
 import { afterAll, describe, expect, it } from 'vitest';
 import yazl from 'yazl';
 
@@ -61,6 +61,7 @@ const worker = createPipelineWorker({
   prefix,
 });
 const app = createApp({ prisma, queue, storage, logger, orgId: env.DEFAULT_ORG_ID });
+const api = await signedIn(app);
 const submissionIds: string[] = [];
 
 afterAll(async () => {
@@ -83,7 +84,7 @@ async function makeZip(files: Record<string, string>): Promise<Buffer> {
 }
 
 async function submitZip(zip: Buffer) {
-  const res = await request(app)
+  const res = await api
     .post('/evaluations')
     .field('submitterName', 'Zip Student')
     .attach('file', zip, 'project.zip');
@@ -93,9 +94,7 @@ async function submitZip(zip: Buffer) {
 }
 
 async function submitUrl(repoUrl: string) {
-  const res = await request(app)
-    .post('/evaluations')
-    .send({ repoUrl, submitterName: 'URL Student' });
+  const res = await api.post('/evaluations').send({ repoUrl, submitterName: 'URL Student' });
   expect(res.status).toBe(202);
   submissionIds.push(res.body.submissionId);
   return res.body.id as string;
@@ -104,7 +103,7 @@ async function submitUrl(repoUrl: string) {
 async function waitDone(id: string, timeoutMs = 90_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const res = await request(app).get(`/evaluations/${id}`);
+    const res = await api.get(`/evaluations/${id}`);
     if (res.body.status === 'completed' || res.body.status === 'failed')
       return res.body as EvaluationView;
     await new Promise((r) => setTimeout(r, 200));

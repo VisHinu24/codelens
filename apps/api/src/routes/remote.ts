@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { HttpError } from '../errors';
+import { currentOrg, policy } from '../auth/policy';
 
 export type RemoteConfig = {
   token: string;
@@ -130,7 +131,7 @@ export function remoteRouter(deps: {
       const result = await importBundle({
         prisma: deps.prisma,
         storage,
-        orgId: deps.orgId,
+        orgId: currentOrg(),
         dir: join(dir, 'out', 'bundle'),
       });
       logger.info({ requestId, ...result }, 'remote evaluation imported');
@@ -153,7 +154,7 @@ export function remoteRouter(deps: {
     }
   }
 
-  router.post('/', async (req, res) => {
+  router.post('/', policy('dev.remote'), async (req, res) => {
     const { repoUrl } = StartSchema.parse(req.body);
     if (!WORKFLOW_URL.test(repoUrl)) {
       throw new HttpError(400, 'invalid_repo_url', 'Only public GitHub or GitLab URLs');
@@ -169,7 +170,7 @@ export function remoteRouter(deps: {
     res.status(202).json({ requestId });
   });
 
-  router.get('/', async (_req, res) => {
+  router.get('/', policy('dev.remote'), async (_req, res) => {
     const { workflow_runs: all } = (await (
       await github(
         `/actions/workflows/${encodeURIComponent(remote.workflow)}/runs?event=workflow_dispatch&per_page=30`,

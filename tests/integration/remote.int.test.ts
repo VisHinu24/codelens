@@ -19,6 +19,7 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
+import { signedIn } from './session';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import yazl from 'yazl';
 
@@ -113,6 +114,7 @@ const app = createApp({
   orgId,
   remote: { ...remote, fetch: fakeGitHub, retryMs: 100 },
 });
+const api = await signedIn(app);
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'codelens-remote-test-'));
@@ -155,7 +157,7 @@ afterAll(async () => {
 
 describe('remote evaluations (development)', () => {
   it('starts the workflow with the normalised URL and a request id', async () => {
-    const res = await request(app)
+    const res = await api
       .post('/dev/remote-evaluations')
       .send({ repoUrl: 'https://github.com/Acme/Shop.git' })
       .expect(202);
@@ -172,14 +174,14 @@ describe('remote evaluations (development)', () => {
   });
 
   it('refuses URLs that are not public GitHub or GitLab repositories', async () => {
-    await request(app)
+    await api
       .post('/dev/remote-evaluations')
       .send({ repoUrl: 'https://example.com/a/b' })
       .expect(400);
   });
 
   it('imports a finished run once, then links it', async () => {
-    const first = await request(app).get('/dev/remote-evaluations').expect(200);
+    const first = await api.get('/dev/remote-evaluations').expect(200);
     expect(first.body.runs).toHaveLength(1);
     expect(first.body.runs[0]).toMatchObject({
       requestId,
@@ -189,7 +191,7 @@ describe('remote evaluations (development)', () => {
     let run = first.body.runs[0];
     for (let i = 0; i < 50 && !run.evaluationId; i++) {
       await new Promise((r) => setTimeout(r, 200));
-      run = (await request(app).get('/dev/remote-evaluations')).body.runs[0];
+      run = (await api.get('/dev/remote-evaluations')).body.runs[0];
     }
     expect(run).toMatchObject({ evaluationId, error: null, importing: false });
     expect(calls.filter((c) => c.url.endsWith('/zip')).length).toBe(2);
@@ -197,7 +199,7 @@ describe('remote evaluations (development)', () => {
     expect(await storage.getText(`${orgId}/${evaluationId}/logs/boot.log`)).toBe('ok\n');
 
     const downloads = calls.filter((c) => c.url.endsWith('/zip')).length;
-    await request(app).get('/dev/remote-evaluations').expect(200);
+    await api.get('/dev/remote-evaluations').expect(200);
     expect(calls.filter((c) => c.url.endsWith('/zip')).length).toBe(downloads);
   });
 
@@ -207,7 +209,7 @@ describe('remote evaluations (development)', () => {
   });
 
   it('keeps the token out of responses', async () => {
-    const res = await request(app).get('/dev/remote-evaluations');
+    const res = await api.get('/dev/remote-evaluations');
     expect(JSON.stringify(res.body)).not.toContain('test-token');
     expect(await readFile(join(dir, 'bundle.json'), 'utf8')).not.toContain('test-token');
   });

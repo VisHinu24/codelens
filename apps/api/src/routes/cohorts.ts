@@ -36,6 +36,7 @@ import {
 } from '@codelens/shared';
 import { Router } from 'express';
 import { HttpError } from '../errors';
+import { currentOrg, policy } from '../auth/policy';
 import { customRubric } from '../rubrics';
 
 export type CohortRouteDeps = {
@@ -53,12 +54,12 @@ const safeFileName = (name: string) =>
     .slice(0, 60) || 'cohort';
 
 export function cohortsRouter(deps: CohortRouteDeps) {
-  const { prisma, orgId } = deps;
+  const { prisma } = deps;
   const router = Router();
 
   async function findCohort(id: string) {
     const cohort = await prisma.cohort.findFirst({
-      where: { id, orgId },
+      where: { id, orgId: currentOrg() },
       include: { rubric: true },
     });
     if (!cohort) throw new HttpError(404, 'not_found', 'Cohort not found');
@@ -89,7 +90,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
 
   const orgDefaultRubric = () =>
     prisma.rubric.findFirst({
-      where: { orgId, isDefault: true },
+      where: { orgId: currentOrg(), isDefault: true },
       orderBy: { version: 'desc' },
     });
 
@@ -116,7 +117,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
       await enqueueReportsJob(deps.reportsQueue, {
         kind: 'cohort_rescore',
         rescoreId: rescore.id,
-        orgId,
+        orgId: currentOrg(),
       });
     } catch (err) {
       deps.logger.error({ err, cohortId }, 'failed to queue cohort re-score');
@@ -136,10 +137,10 @@ export function cohortsRouter(deps: CohortRouteDeps) {
     if (active) throw new HttpError(409, 'rescore_running', 'A re-score is already running');
   }
 
-  router.get('/', async (_req, res) => {
+  router.get('/', policy('cohort.read'), async (_req, res) => {
     const [cohorts, orgDefault] = await Promise.all([
       prisma.cohort.findMany({
-        where: { orgId },
+        where: { orgId: currentOrg() },
         include: { rubric: true },
         orderBy: { createdAt: 'desc' },
       }),
@@ -148,11 +149,11 @@ export function cohortsRouter(deps: CohortRouteDeps) {
     res.json({ items: await Promise.all(cohorts.map((c) => summaryOf(c, orgDefault))) });
   });
 
-  router.post('/', async (req, res) => {
+  router.post('/', policy('cohort.manage'), async (req, res) => {
     const body = CreateCohortSchema.parse(req.body ?? {});
     const cohort = await prisma.cohort.create({
       data: {
-        orgId,
+        orgId: currentOrg(),
         name: body.name,
         deadline: body.deadline ? new Date(body.deadline) : null,
       },
@@ -161,7 +162,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
     res.status(201).json(await summaryOf(cohort, await orgDefaultRubric()));
   });
 
-  router.get('/:id', async (req, res) => {
+  router.get('/:id', policy('cohort.read'), async (req, res) => {
     const { id } = CohortIdParamsSchema.parse(req.params);
     const cohort = await findCohort(id);
     const [orgDefault, rescore] = await Promise.all([
@@ -171,7 +172,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
     res.json({ ...(await summaryOf(cohort, orgDefault)), rescore: rescoreView(rescore) });
   });
 
-  router.patch('/:id', async (req, res) => {
+  router.patch('/:id', policy('cohort.manage'), async (req, res) => {
     const { id } = CohortIdParamsSchema.parse(req.params);
     const body = UpdateCohortSchema.parse(req.body ?? {});
     await findCohort(id);
@@ -188,7 +189,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
     res.json(await summaryOf(cohort, await orgDefaultRubric()));
   });
 
-  router.get('/:id/table', async (req, res) => {
+  router.get('/:id/table', policy('cohort.read'), async (req, res) => {
     const { id } = CohortIdParamsSchema.parse(req.params);
     const { q, run, band, sort, dir, offset, limit } = CohortTableQuerySchema.parse(req.query);
     await findCohort(id);
@@ -197,7 +198,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
     res.json({ rows: rows.slice(offset, offset + limit), total: rows.length, all: all.length });
   });
 
-  router.post('/:id/submissions', async (req, res) => {
+  router.post('/:id/submissions', policy('cohort.manage'), async (req, res) => {
     const { id } = CohortIdParamsSchema.parse(req.params);
     const { rows } = BulkSubmissionsSchema.parse(req.body ?? {});
     await findCohort(id);
@@ -240,7 +241,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
         data: {
           ...parsed.data,
           source: 'url',
-          orgId,
+          orgId: currentOrg(),
           cohortId: id,
           evaluations: { create: { status: 'queued', stage: 'ingest' } },
         },
@@ -248,7 +249,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
       });
       const evaluationId = created.evaluations[0]!.id;
       try {
-        await enqueueStage(deps.queue, { evaluationId, orgId, stage: 'ingest' });
+        await enqueueStage(deps.queue, { evaluationId, orgId: currentOrg(), stage: 'ingest' });
         results.push({ index, status: 'created', evaluationId });
       } catch (err) {
         deps.logger.error({ err, evaluationId }, 'failed to queue submission');
@@ -269,7 +270,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
     });
   });
 
-  router.put('/:id/rubric', async (req, res) => {
+  router.put('/:id/rubric', policy('cohort.manage'), async (req, res) => {
     const { id } = CohortIdParamsSchema.parse(req.params);
     const body = UpdateRubricSchema.parse(req.body ?? {});
     const problem = weightsProblem(body.weights);
@@ -280,12 +281,12 @@ export function cohortsRouter(deps: CohortRouteDeps) {
     const parsed = RubricThresholdsSchema.safeParse(inherited?.thresholds);
     const thresholds =
       body.thresholds ?? (parsed.success ? parsed.data : DEFAULT_RUBRIC.thresholds);
-    const { rubric, weights } = await customRubric(prisma, orgId, body.weights, thresholds);
+    const { rubric, weights } = await customRubric(prisma, currentOrg(), body.weights, thresholds);
     await prisma.$transaction([
       prisma.cohort.update({ where: { id }, data: { rubricId: rubric.id } }),
       prisma.auditLog.create({
         data: {
-          orgId,
+          orgId: currentOrg(),
           action: 'cohort.rubric_changed',
           target: id,
           before: cohort.rubric
@@ -298,7 +299,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
     res.status(202).json({ rescore: rescoreView(await startRescore(id)) });
   });
 
-  router.delete('/:id/rubric', async (req, res) => {
+  router.delete('/:id/rubric', policy('cohort.manage'), async (req, res) => {
     const { id } = CohortIdParamsSchema.parse(req.params);
     const cohort = await findCohort(id);
     if (!cohort.rubricId) {
@@ -310,7 +311,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
       prisma.cohort.update({ where: { id }, data: { rubricId: null } }),
       prisma.auditLog.create({
         data: {
-          orgId,
+          orgId: currentOrg(),
           action: 'cohort.rubric_changed',
           target: id,
           before: { name: cohort.rubric?.name, version: cohort.rubric?.version },
@@ -321,7 +322,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
     res.status(202).json({ rescore: rescoreView(await startRescore(id)) });
   });
 
-  router.get('/:id/rescore', async (req, res) => {
+  router.get('/:id/rescore', policy('cohort.read'), async (req, res) => {
     const { id } = CohortIdParamsSchema.parse(req.params);
     await findCohort(id);
     const rescore = await prisma.cohortRescore.findFirst({
@@ -331,7 +332,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
     res.json({ rescore: rescoreView(rescore) });
   });
 
-  router.get('/:id/export.csv', async (req, res) => {
+  router.get('/:id/export.csv', policy('report.export'), async (req, res) => {
     const { id } = CohortIdParamsSchema.parse(req.params);
     const { format, q, run, band, sort, dir } = CohortExportQuerySchema.parse(req.query);
     const cohort = await findCohort(id);

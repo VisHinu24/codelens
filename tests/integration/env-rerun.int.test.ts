@@ -26,7 +26,7 @@ import { createScoringStage } from '@codelens/worker/scoring';
 import { stubHandlers } from '@codelens/worker/stages';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import request from 'supertest';
+import { signedIn } from './session';
 import { afterAll, describe, expect, it } from 'vitest';
 
 const env = parseEnv(ServerEnvSchema, process.env);
@@ -174,6 +174,7 @@ const worker = createPipelineWorker({
   concurrency: 2,
 });
 const app = createApp({ prisma, queue, storage, logger, secrets, orgId: env.DEFAULT_ORG_ID });
+const api = await signedIn(app);
 
 const submissionIds: string[] = [];
 const rubricIds: string[] = [];
@@ -189,7 +190,7 @@ afterAll(async () => {
 
 async function finished(id: string) {
   for (let i = 0; i < 200; i++) {
-    const r = await request(app).get(`/evaluations/${id}`);
+    const r = await api.get(`/evaluations/${id}`);
     if (r.body.status === 'completed') return;
     if (r.body.status === 'failed') throw new Error(JSON.stringify(r.body));
     await new Promise((x) => setTimeout(x, 150));
@@ -207,7 +208,7 @@ const rawOf = (s: Score, category: string) =>
 
 describe('re-run with new .env values', () => {
   it('keeps static outputs, custom weights and the same score', async () => {
-    const created = await request(app)
+    const created = await api
       .post('/evaluations')
       .send({ repoUrl: 'https://github.com/acme/rerun', submitterName: 'Rerun Student' });
     submissionIds.push(created.body.submissionId);
@@ -222,14 +223,12 @@ describe('re-run with new .env values', () => {
       engineering: 13,
       understanding: 5,
     };
-    const weighted = await request(app).put(`/evaluations/${id}/score/rubric`).send({ weights });
+    const weighted = await api.put(`/evaluations/${id}/score/rubric`).send({ weights });
     expect(weighted.status).toBe(200);
     const before = weighted.body as Score;
     rubricIds.push(before.rubric.id);
 
-    const res = await request(app)
-      .put(`/evaluations/${id}/env`)
-      .send({ env: { JWT_SECRET: 'now-real' } });
+    const res = await api.put(`/evaluations/${id}/env`).send({ env: { JWT_SECRET: 'now-real' } });
     expect(res.status).toBe(202);
     const rerunId = res.body.id as string;
     await finished(rerunId);
@@ -254,7 +253,7 @@ describe('re-run with new .env values', () => {
         expect(key.startsWith(`${keys.root}/`), key).toBe(true);
     }
 
-    const after = (await request(app).get(`/evaluations/${rerunId}/score`)).body as Score;
+    const after = (await api.get(`/evaluations/${rerunId}/score`)).body as Score;
     expect(after.rubric).toMatchObject({ id: before.rubric.id, custom: true, weights });
     expect(rawOf(after, 'engineering')).toBe(rawOf(before, 'engineering'));
     expect(rawOf(after, 'architecture')).toBe(rawOf(before, 'architecture'));

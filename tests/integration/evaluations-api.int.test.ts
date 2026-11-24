@@ -14,7 +14,7 @@ import {
 } from '@codelens/server';
 import { parseEnv, ServerEnvSchema, type EvaluationList } from '@codelens/shared';
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
+import { signedIn, userIn } from './session';
 import yazl from 'yazl';
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -24,8 +24,9 @@ const logger = createLogger('test', { level: 'silent' });
 const storage = createStorage(storageConfigFromEnv(env));
 const queue = createEvaluationQueue({ redisUrl: env.REDIS_URL, prefix, attempts: 1 });
 const app = createApp({ prisma, queue, storage, logger, orgId: env.DEFAULT_ORG_ID });
+const api = await signedIn(app);
 const otherOrgId = `org_${randomUUID().slice(0, 8)}`;
-const otherApp = createApp({ prisma, queue, storage, logger, orgId: otherOrgId });
+const otherApi = await signedIn(app, await userIn(otherOrgId));
 
 const marker = `list-${randomUUID().slice(0, 8)}`;
 const submissionIds: string[] = [];
@@ -51,7 +52,7 @@ const weights = {
 };
 
 async function submit(name: string, extra: Record<string, unknown> = {}) {
-  const res = await request(app)
+  const res = await api
     .post('/evaluations')
     .send({ repoUrl: `https://github.com/acme/${marker}`, submitterName: name, ...extra });
   expect(res.status).toBe(202);
@@ -76,7 +77,7 @@ describe('GET /evaluations', () => {
     const b = await submit('Beta Student');
     const c = await submit('Gamma Student');
 
-    const first = await request(app).get('/evaluations').query({ q: marker, limit: 2 });
+    const first = await api.get('/evaluations').query({ q: marker, limit: 2 });
     expect(first.status).toBe(200);
     const page1 = first.body as EvaluationList;
     expect(page1.items.map((e) => e.id)).toEqual([c.id, b.id]);
@@ -85,24 +86,23 @@ describe('GET /evaluations', () => {
     expect(JSON.stringify(page1)).not.toContain('artefacts');
     expect(page1.items[0]!.submission).not.toHaveProperty('envKeys');
 
-    const second = await request(app)
+    const second = await api
       .get('/evaluations')
       .query({ q: marker, limit: 2, cursor: page1.nextCursor });
     expect((second.body as EvaluationList).items.map((e) => e.id)).toEqual([a.id]);
     expect((second.body as EvaluationList).nextCursor).toBeNull();
 
-    const byName = await request(app).get('/evaluations').query({ q: 'bEtA sTuDeNt' });
+    const byName = await api.get('/evaluations').query({ q: 'bEtA sTuDeNt' });
     expect((byName.body as EvaluationList).items.map((e) => e.id)).toContain(b.id);
 
-    const none = await request(app).get('/evaluations').query({ q: marker, status: 'completed' });
+    const none = await api.get('/evaluations').query({ q: marker, status: 'completed' });
     expect((none.body as EvaluationList).items).toEqual([]);
-    expect((await request(app).get('/evaluations').query({ status: 'nope' })).status).toBe(400);
+    expect((await api.get('/evaluations').query({ status: 'nope' })).status).toBe(400);
   });
 
   it("does not show another org's evaluations", async () => {
-    await prisma.organization.create({ data: { id: otherOrgId, name: 'Other' } });
     await submit('Private Student');
-    const res = await request(otherApp).get('/evaluations').query({ q: marker });
+    const res = await otherApi.get('/evaluations').query({ q: marker });
     expect(res.status).toBe(200);
     expect((res.body as EvaluationList).items).toEqual([]);
   });
@@ -123,7 +123,7 @@ describe('rubric at submission', () => {
   });
 
   it('works on a zip upload', async () => {
-    const res = await request(app)
+    const res = await api
       .post('/evaluations')
       .field('submitterName', 'Zip Rubric')
       .field('rubric', JSON.stringify({ weights }))
@@ -137,13 +137,11 @@ describe('rubric at submission', () => {
 
   it('refuses bad weights before anything is created', async () => {
     const before = await prisma.submission.count();
-    const res = await request(app)
-      .post('/evaluations')
-      .send({
-        repoUrl: `https://github.com/acme/${marker}`,
-        submitterName: 'Too Much Viva',
-        rubric: { weights: { ...weights, understanding: 100 } },
-      });
+    const res = await api.post('/evaluations').send({
+      repoUrl: `https://github.com/acme/${marker}`,
+      submitterName: 'Too Much Viva',
+      rubric: { weights: { ...weights, understanding: 100 } },
+    });
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('invalid_weights');
     expect(await prisma.submission.count()).toBe(before);

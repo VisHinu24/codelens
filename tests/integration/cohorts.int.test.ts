@@ -19,7 +19,7 @@ import { parseEnv, ServerEnvSchema, type CohortRow, type ReportView } from '@cod
 import { createReportsWorker } from '@codelens/worker/reports';
 import { existsSync } from 'node:fs';
 import { randomBytes, randomUUID } from 'node:crypto';
-import request from 'supertest';
+import { signedIn, userIn } from './session';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const env = parseEnv(ServerEnvSchema, process.env);
@@ -36,6 +36,7 @@ const worker = createReportsWorker({
   prefix,
 });
 const app = createApp({ prisma, queue, reportsQueue, storage, logger, secrets, orgId });
+const api = await signedIn(app);
 
 const name = `Cohort ${randomUUID().slice(0, 8)}`;
 const CATEGORIES = ['runnability', 'functionality', 'architecture', 'security', 'engineering'];
@@ -91,13 +92,13 @@ async function until<T>(read: () => Promise<T>, ok: (v: T) => boolean, what: str
 }
 
 const table = async (query: Record<string, string> = {}) =>
-  (await request(app).get(`/cohorts/${cohortId}/table`).query(query)).body as {
+  (await api.get(`/cohorts/${cohortId}/table`).query(query)).body as {
     rows: CohortRow[];
     total: number;
   };
 
 beforeAll(async () => {
-  const res = await request(app).post('/cohorts').send({ name, deadline: '2026-12-01T00:00:00Z' });
+  const res = await api.post('/cohorts').send({ name, deadline: '2026-12-01T00:00:00Z' });
   expect(res.status).toBe(201);
   cohortId = res.body.id;
   high = await scored(cohortId, 'High Student', 'high@college.edu', 90);
@@ -121,7 +122,7 @@ afterAll(async () => {
 
 describe('cohorts', () => {
   it('lists a cohort with stats and a sorted, filtered table', async () => {
-    const list = await request(app).get('/cohorts');
+    const list = await api.get('/cohorts');
     const mine = list.body.items.find((c: { id: string }) => c.id === cohortId);
     expect(mine.stats).toMatchObject({ submissions: 2, scored: 2, runsAutomatically: 2 });
     expect((await table()).rows.map((r) => r.submitterName)).toEqual([
@@ -137,21 +138,19 @@ describe('cohorts', () => {
 
   it('bulk add reports every row and does not add duplicates', async () => {
     const row = { submitterName: 'Bulk One', repoUrl: 'https://github.com/acme/bulk-one' };
-    const res = await request(app)
+    const res = await api
       .post(`/cohorts/${cohortId}/submissions`)
       .send({ rows: [row, row, { submitterName: 'Bad', repoUrl: 'https://evil.test/a/b' }] });
     expect(res.status).toBe(207);
     expect(res.body).toMatchObject({ created: 1, skipped: 1, invalid: 1, failed: 0 });
-    const again = await request(app)
-      .post(`/cohorts/${cohortId}/submissions`)
-      .send({ rows: [row] });
+    const again = await api.post(`/cohorts/${cohortId}/submissions`).send({ rows: [row] });
     expect(again.body).toMatchObject({ created: 0, skipped: 1 });
     await queue.drain();
     await prisma.submission.deleteMany({ where: { cohortId, submitterName: 'Bulk One' } });
   });
 
   it('re-scores the whole cohort without changing overrides', async () => {
-    await request(app)
+    await api
       .put(`/evaluations/${low}/score/categories/runnability`)
       .send({ raw: 80, note: NOTE })
       .expect(200);
@@ -164,12 +163,12 @@ describe('cohorts', () => {
       engineering: 5,
       understanding: 0,
     };
-    const res = await request(app).put(`/cohorts/${cohortId}/rubric`).send({ weights });
+    const res = await api.put(`/cohorts/${cohortId}/rubric`).send({ weights });
     expect(res.status).toBe(202);
     const cohort = await prisma.cohort.findUniqueOrThrow({ where: { id: cohortId } });
     rubricIds.add(cohort.rubricId!);
     const done = await until(
-      async () => (await request(app).get(`/cohorts/${cohortId}/rescore`)).body.rescore,
+      async () => (await api.get(`/cohorts/${cohortId}/rescore`)).body.rescore,
       (r) => r.status === 'completed',
       're-score',
     );
@@ -187,26 +186,24 @@ describe('cohorts', () => {
   });
 
   it('refuses bad weights', async () => {
-    const res = await request(app)
-      .put(`/cohorts/${cohortId}/rubric`)
-      .send({
-        weights: {
-          runnability: 1,
-          functionality: 1,
-          architecture: 1,
-          security: 1,
-          engineering: 1,
-          understanding: 90,
-        },
-      });
+    const res = await api.put(`/cohorts/${cohortId}/rubric`).send({
+      weights: {
+        runnability: 1,
+        functionality: 1,
+        architecture: 1,
+        security: 1,
+        engineering: 1,
+        understanding: 90,
+      },
+    });
     expect(res.status).toBe(400);
   });
 
   it('keeps another org out', async () => {
-    const other = createApp({ prisma, queue, storage, logger, orgId: 'org_other' });
-    expect((await request(other).get(`/cohorts/${cohortId}`)).status).toBe(404);
-    expect((await request(other).get(`/cohorts/${cohortId}/table`)).status).toBe(404);
-    expect((await request(other).get(`/cohorts/${cohortId}/export.csv`)).status).toBe(404);
+    const otherApi = await signedIn(app, await userIn('org_other'));
+    expect((await otherApi.get(`/cohorts/${cohortId}`)).status).toBe(404);
+    expect((await otherApi.get(`/cohorts/${cohortId}/table`)).status).toBe(404);
+    expect((await otherApi.get(`/cohorts/${cohortId}/export.csv`)).status).toBe(404);
   });
 });
 
@@ -235,14 +232,14 @@ describe('a full class', () => {
         });
       }
       const started = Date.now();
-      const all = await request(app).get(`/cohorts/${big.id}/table`).query({ limit: 500 });
+      const all = await api.get(`/cohorts/${big.id}/table`).query({ limit: 500 });
       expect(Date.now() - started).toBeLessThan(5_000);
       expect(all.body.total).toBe(200);
       const totals = (all.body.rows as CohortRow[]).map((r) => r.total!);
       expect(totals).toEqual([...totals].sort((a, b) => b - a));
-      const failed = await request(app).get(`/cohorts/${big.id}/table`).query({ run: 'failed' });
+      const failed = await api.get(`/cohorts/${big.id}/table`).query({ run: 'failed' });
       expect(failed.body.total).toBe(40);
-      const csv = await request(app).get(`/cohorts/${big.id}/export.csv`);
+      const csv = await api.get(`/cohorts/${big.id}/export.csv`);
       expect(csv.text.trim().split('\r\n')).toHaveLength(201);
     } finally {
       await prisma.submission.deleteMany({ where: { cohortId: big.id } });
@@ -253,7 +250,7 @@ describe('a full class', () => {
 
 describe('exports', () => {
   it('exports grades, with spreadsheet formulas neutralised', async () => {
-    const res = await request(app).get(`/cohorts/${cohortId}/export.csv`);
+    const res = await api.get(`/cohorts/${cohortId}/export.csv`);
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('text/csv');
     expect(res.headers['content-disposition']).toContain('-grades.csv');
@@ -263,15 +260,13 @@ describe('exports', () => {
   });
 
   it('exports LMS formats with only the students it can match', async () => {
-    const classroom = await request(app)
+    const classroom = await api
       .get(`/cohorts/${cohortId}/export.csv`)
       .query({ format: 'classroom' });
     expect(classroom.text).toContain('high@college.edu');
     expect(classroom.text).not.toContain('roll-2');
     expect(classroom.headers['x-codelens-left-out']).toBe('1');
-    const moodle = await request(app)
-      .get(`/cohorts/${cohortId}/export.csv`)
-      .query({ format: 'moodle' });
+    const moodle = await api.get(`/cohorts/${cohortId}/export.csv`).query({ format: 'moodle' });
     expect(moodle.text).toContain('roll-2');
   });
 
@@ -284,15 +279,15 @@ describe('exports', () => {
   it.runIf(hasBrowser)(
     'renders a PDF, and reuses it while the report is unchanged',
     async () => {
-      const start = await request(app).post(`/evaluations/${high}/report/pdf`);
+      const start = await api.post(`/evaluations/${high}/report/pdf`);
       expect([200, 202]).toContain(start.status);
       const done = await until(
-        async () => (await request(app).get(`/evaluations/${high}/report/pdf`)).body,
+        async () => (await api.get(`/evaluations/${high}/report/pdf`)).body,
         (r) => r.status === 'completed' || r.status === 'failed',
         'PDF',
       );
       expect(done).toMatchObject({ status: 'completed' });
-      const file = await request(app)
+      const file = await api
         .get(`/evaluations/${high}/report/pdf/download`)
         .buffer(true)
         .parse((res, cb) => {
@@ -302,7 +297,7 @@ describe('exports', () => {
         });
       expect(file.headers['content-type']).toBe('application/pdf');
       expect((file.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
-      const again = await request(app).post(`/evaluations/${high}/report/pdf`);
+      const again = await api.post(`/evaluations/${high}/report/pdf`);
       expect(again.status).toBe(200);
       expect(again.body.id).toBe(done.id);
     },
@@ -310,50 +305,48 @@ describe('exports', () => {
   );
 
   it('refuses a download before the PDF exists', async () => {
-    expect((await request(app).get(`/evaluations/${low}/report/pdf/download`)).status).toBe(409);
+    expect((await api.get(`/evaluations/${low}/report/pdf/download`)).status).toBe(409);
   });
 });
 
 describe('read-only links', () => {
   it('opens only that audience view, and stores only a hash', async () => {
-    const res = await request(app)
+    const res = await api
       .post(`/evaluations/${low}/shares`)
       .send({ audience: 'student', expiresInDays: 7 });
     expect(res.status).toBe(201);
     const { token, id } = res.body;
     const row = await prisma.reportShare.findUniqueOrThrow({ where: { id } });
     expect(row.tokenHash).not.toContain(token);
-    const open = await request(app).get(`/shared/${token}`);
+    const open = await api.get(`/shared/${token}`);
     expect(open.status).toBe(200);
     expect(open.headers['referrer-policy']).toBe('no-referrer');
     expect(open.headers['x-robots-tag']).toContain('noindex');
     const report = open.body as ReportView;
     expect(report.audience).toBe('student');
     expect(JSON.stringify(report)).not.toContain(NOTE);
-    const listed = await request(app).get(`/evaluations/${low}/shares`);
+    const listed = await api.get(`/evaluations/${low}/shares`);
     expect(JSON.stringify(listed.body)).not.toContain(token);
     expect(listed.body.items[0].viewCount).toBe(1);
   });
 
   it('shows the reviewer the override note', async () => {
-    const res = await request(app)
-      .post(`/evaluations/${low}/shares`)
-      .send({ audience: 'reviewer' });
-    const open = await request(app).get(`/shared/${res.body.token}`);
+    const res = await api.post(`/evaluations/${low}/shares`).send({ audience: 'reviewer' });
+    const open = await api.get(`/shared/${res.body.token}`);
     expect(JSON.stringify(open.body)).toContain(NOTE);
   });
 
   it('answers the same for unknown, expired and revoked links', async () => {
-    const unknown = await request(app).get(`/shared/${randomBytes(32).toString('base64url')}`);
-    const a = await request(app).post(`/evaluations/${low}/shares`).send({ audience: 'student' });
-    await request(app).delete(`/evaluations/${low}/shares/${a.body.id}`).expect(204);
-    const revoked = await request(app).get(`/shared/${a.body.token}`);
-    const b = await request(app).post(`/evaluations/${low}/shares`).send({ audience: 'student' });
+    const unknown = await api.get(`/shared/${randomBytes(32).toString('base64url')}`);
+    const a = await api.post(`/evaluations/${low}/shares`).send({ audience: 'student' });
+    await api.delete(`/evaluations/${low}/shares/${a.body.id}`).expect(204);
+    const revoked = await api.get(`/shared/${a.body.token}`);
+    const b = await api.post(`/evaluations/${low}/shares`).send({ audience: 'student' });
     await prisma.reportShare.update({
       where: { id: b.body.id },
       data: { expiresAt: new Date(Date.now() - 1000) },
     });
-    const expired = await request(app).get(`/shared/${b.body.token}`);
+    const expired = await api.get(`/shared/${b.body.token}`);
     for (const r of [unknown, revoked, expired]) {
       expect(r.status).toBe(404);
       expect(r.body).toEqual(unknown.body);
@@ -369,22 +362,22 @@ describe('webhooks', () => {
       'https://169.254.169.254/latest',
       'https://localhost/hook',
     ]) {
-      const res = await request(app).post('/webhooks').send({ url });
+      const res = await api.post('/webhooks').send({ url });
       expect(res.status, url).toBe(400);
       expect(res.body.error).toBe('invalid_url');
     }
   });
 
   it('stores the secret encrypted and shows it once', async () => {
-    const res = await request(app)
+    const res = await api
       .post('/webhooks')
       .send({ url: 'https://8.8.8.8/codelens-test', events: ['evaluation.completed'] });
     expect(res.status).toBe(201);
     expect(res.body.secret).toMatch(/^whsec_/);
     const row = await prisma.webhookEndpoint.findUniqueOrThrow({ where: { id: res.body.id } });
     expect(row.secretSealed).not.toContain(res.body.secret);
-    const list = await request(app).get('/webhooks');
+    const list = await api.get('/webhooks');
     expect(JSON.stringify(list.body)).not.toContain(res.body.secret);
-    await request(app).delete(`/webhooks/${res.body.id}`).expect(204);
+    await api.delete(`/webhooks/${res.body.id}`).expect(204);
   });
 });
