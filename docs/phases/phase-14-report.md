@@ -3,7 +3,7 @@
 Source: [PRD.md](../PRD.md) (CodeLens — PRD & Execution Plan, v1 MERN), M9, user stories 1–4 and 6–7.
 Builds on every earlier stage's stored results and [Phase 13](phase-13-scoring.md). Tick each box when it's done.
 
-**Status: built; exit gate open.** Everything below is implemented and tested on seeded data. The gate still needs a real run on a gVisor host and 3+ evaluators. The proposed defaults under "Decisions to confirm" were used.
+**Status: built; evaluator read-through open.** Everything below is implemented and tested, including real runs under gVisor on GitHub Actions (2026-11-24). The gate still needs 3+ evaluators. The proposed defaults under "Decisions to confirm" were used.
 
 Legend: **P0** must ship · **P1** should ship · **P2** stretch
 
@@ -45,7 +45,18 @@ Legend: **P0** must ship · **P1** should ship · **P2** stretch
 
 **Exit gate 14:** An evaluator can read a report and know the verdict in < 5 minutes; zero-config first report from a pasted URL.
 
-**Gate status:** both parts are open. Zero-config submission works through the UI, but no real repository has gone through the new screens because no gVisor host is set up. The evaluator read-through needs people.
+**Gate status:** zero-config passes; the evaluator read-through is open and needs people.
+
+- **Zero-config (passed, 2026-11-24):** the "Benchmark end to end" workflow (`.github/workflows/bench-e2e.yml`, `npm run bench:e2e`) runs the real API and worker under gVisor on a GitHub-hosted runner and submits each repo with its URL only. Run #2: 2/2 supported repos completed with a report, both ran, both PDFs printed.
+
+  | Repo                              | Layout         | Ran     | Total | Band    | Minutes |
+  | --------------------------------- | -------------- | ------- | ----- | ------- | ------- |
+  | `hashnode-mern-starter`           | single package | running | 69.6  | average | 6.0     |
+  | `prashant03-ops-nexcart-practice` | split folders  | running | 76.3  | good    | 4.7     |
+
+  An earlier, cancelled run with 14 repos also showed an unsupported repo ending with a report, and `harisx404-medicalink-hms` stopping at ingest because the repository is no longer on GitHub. The sample is small on purpose; set the `BENCH_LIMIT` repository variable for a larger one.
+
+- **Verdict in < 5 minutes (open):** download the run's `bench-e2e-<n>` artifact, load it with `npm run bench:restore -- <folder> --yes` (replaces the local database and stored files; nothing from the projects runs locally), and have each evaluator open an unseen report from the "Benchmark" cohort.
 
 How the gate is measured:
 
@@ -56,8 +67,8 @@ How the gate is measured:
 
 These don't replace the gate. They protect evaluator trust and student data, and must pass before the phase is called done.
 
-- [ ] **Evidence:** 100% of stored findings on the benchmark resolve to viewable evidence (`bench:report` passes on seeded data; real benchmark runs pending)
-- [ ] **Exports agree:** PDF and CSV totals, bands and category scores equal the report API (`bench:report` passes on seeded data; real benchmark runs pending)
+- [x] **Evidence:** 100% of stored findings on the benchmark resolve to viewable evidence (`bench:report` on the end-to-end run: 88/88 citations resolve)
+- [x] **Exports agree:** PDF and CSV totals, bands and category scores equal the report API (`bench:report` on the end-to-end run: 0 problems)
 - [x] **No leaks:** shared and student views contain none of the seeded canary values (see [Security](#security))
 - [x] **Partial reports:** a run stopped at each pipeline stage renders with an accurate state per section
 - [x] **Cohort size:** a seeded 200-submission cohort loads, filters, sorts and exports without errors
