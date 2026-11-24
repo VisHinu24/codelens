@@ -98,6 +98,7 @@ export function CohortsPage() {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [deadline, setDeadline] = useState('');
+  const [minors, setMinors] = useState(false);
   const list = useQuery({
     queryKey: ['cohorts'],
     queryFn: () => api<{ items: CohortSummary[] }>('/cohorts'),
@@ -109,6 +110,7 @@ export function CohortsPage() {
         body: {
           name: name.trim(),
           ...(deadline ? { deadline: new Date(`${deadline}T23:59:59`).toISOString() } : {}),
+          includesMinors: minors,
         },
       }),
     onSuccess: (c) => {
@@ -166,6 +168,20 @@ export function CohortsPage() {
           <Button type="submit" variant="lime" disabled={!name.trim() || create.isPending}>
             Create
           </Button>
+          <label className="flex items-start gap-2 text-[13px] sm:col-span-3">
+            <input
+              type="checkbox"
+              checked={minors}
+              onChange={(e) => setMinors(e.target.checked)}
+              className="mt-0.5 accent-[var(--bracket)]"
+            />
+            <span>
+              Some students may be under 18
+              <span className="block text-xs text-fg-3">
+                No AI reads their code or answers, until your college's counsel decides otherwise
+              </span>
+            </span>
+          </label>
           {create.isError && (
             <p role="alert" className="text-fg sm:col-span-3">
               {create.error.message}

@@ -12,9 +12,11 @@ export const CohortIdParamsSchema = z.strictObject({
 export const CreateCohortSchema = z.strictObject({
   name: z.string().trim().min(1).max(120),
   deadline: z.iso.datetime().nullable().optional(),
+  /** Some students may be under 18: no AI processing for this cohort (DPDP Act). */
+  includesMinors: z.boolean().optional(),
 });
 export const UpdateCohortSchema = CreateCohortSchema.partial().refine(
-  (v) => v.name !== undefined || v.deadline !== undefined,
+  (v) => v.name !== undefined || v.deadline !== undefined || v.includesMinors !== undefined,
   'Nothing to change',
 );
 
@@ -89,6 +91,7 @@ export type CohortSummary = {
   id: string;
   name: string;
   deadline: string | null;
+  includesMinors: boolean;
   createdAt: string;
   rubric: {
     name: string;

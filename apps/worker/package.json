@@ -14,7 +14,8 @@
     "./review": "./src/review.ts",
     "./viva": "./src/viva.ts",
     "./scoring": "./src/scoring.ts",
-    "./reports": "./src/reports.ts"
+    "./reports": "./src/reports.ts",
+    "./ai-allowed": "./src/ai-allowed.ts"
   },
   "scripts": {
     "dev": "node --watch --env-file-if-exists=../../.env --import tsx src/index.ts",

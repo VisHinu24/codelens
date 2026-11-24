@@ -2,13 +2,14 @@
  * A student's own reports, in the student view. The server decides what "own" means (their
  * signed-in email is the submission's student reference) and what the student view hides.
  */
-import type { ReportView } from '@codelens/shared';
+import type { PrivacyNotice as PrivacyNoticeData, ReportView } from '@codelens/shared';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api';
 import { BAND_LABEL, repoName, RUN_LABEL } from '../evaluations/stages';
 import { ReportBody } from '../report/ReportBody';
+import { PrivacyNotice } from './PrivacyNotice';
 
 type MyReport = {
   evaluationId: string;
@@ -79,7 +80,8 @@ export function MyReportPage() {
   const { id = '' } = useParams();
   const report = useQuery({
     queryKey: ['me', 'report', id],
-    queryFn: () => api<ReportView>(`/me/reports/${encodeURIComponent(id)}`),
+    queryFn: () =>
+      api<ReportView & { privacy?: PrivacyNoticeData }>(`/me/reports/${encodeURIComponent(id)}`),
     retry: false,
   });
   return (
@@ -94,6 +96,7 @@ export function MyReportPage() {
         </p>
       )}
       {report.data && <ReportBody report={report.data} />}
+      {report.data && <PrivacyNotice notice={report.data.privacy} />}
     </div>
   );
 }

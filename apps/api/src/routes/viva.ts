@@ -24,6 +24,7 @@ import { z } from 'zod';
 import { HttpError } from '../errors';
 import { currentAuth, currentOrg, policy } from '../auth/policy';
 import { evaluationScope } from '../auth/scope';
+import { privacyNotice } from '../privacy';
 
 export type VivaRouteDeps = {
   prisma: PrismaClient;
@@ -315,6 +316,7 @@ export function vivaRouters(deps: VivaRouteDeps) {
       startedAt: session.startedAt?.toISOString() ?? null,
       deadlineAt: session.deadlineAt?.toISOString() ?? null,
       submittedAt: session.submittedAt?.toISOString() ?? null,
+      privacy: await privacyNotice(prisma, session.evaluationId),
     };
     const questions = await prisma.vivaQuestion.findMany({
       where: { evaluationId: session.evaluationId },

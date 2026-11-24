@@ -60,6 +60,7 @@ export function aiSession(
   contentHash: string,
 ): AiSession {
   if (ai.provider === 'none') return { off: ai.reason };
+  if (ctx.aiBlocked) return { off: ctx.aiBlocked };
   return {
     run: createAiRun({
       provider: providerFromConfig(ai),

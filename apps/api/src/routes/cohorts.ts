@@ -83,6 +83,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
       id: cohort.id,
       name: cohort.name,
       deadline: cohort.deadline?.toISOString() ?? null,
+      includesMinors: cohort.includesMinors,
       createdAt: cohort.createdAt.toISOString(),
       rubric: {
         name: row?.name ?? DEFAULT_RUBRIC.name,
@@ -162,6 +163,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
         orgId: currentOrg(),
         name: body.name,
         deadline: body.deadline ? new Date(body.deadline) : null,
+        includesMinors: body.includesMinors ?? false,
         // Whoever creates a cohort belongs to it, so an evaluator can see what they made.
         members: { create: { userId: currentAuth().userId } },
       },
@@ -215,6 +217,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
         ...(body.deadline !== undefined
           ? { deadline: body.deadline ? new Date(body.deadline) : null }
           : {}),
+        ...(body.includesMinors !== undefined ? { includesMinors: body.includesMinors } : {}),
       },
       include: { rubric: true },
     });

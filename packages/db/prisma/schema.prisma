@@ -210,17 +210,19 @@ model Rubric {
 
 /// A class, hackathon or hiring round.
 model Cohort {
-  id          String          @id @default(cuid())
-  orgId       String
-  org         Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  name        String
-  rubricId    String?
-  rubric      Rubric?         @relation(fields: [rubricId], references: [id], onDelete: SetNull)
-  deadline    DateTime?
-  createdAt   DateTime        @default(now())
-  submissions Submission[]
-  rescores    CohortRescore[]
-  members     CohortMember[]
+  id             String          @id @default(cuid())
+  orgId          String
+  org            Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name           String
+  rubricId       String?
+  rubric         Rubric?         @relation(fields: [rubricId], references: [id], onDelete: SetNull)
+  deadline       DateTime?
+  /// Some students may be under 18 (DPDP Act): no AI processing for this cohort.
+  includesMinors Boolean         @default(false)
+  createdAt      DateTime        @default(now())
+  submissions    Submission[]
+  rescores       CohortRescore[]
+  members        CohortMember[]
 
   @@index([orgId])
 }

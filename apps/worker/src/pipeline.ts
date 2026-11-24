@@ -9,6 +9,7 @@
  *    worker crash between "handler done" and "result saved" re-runs the handler.
  */
 import type { Prisma, PrismaClient, Submission } from '@codelens/db';
+import { aiBlockedReason } from './ai-allowed';
 import {
   enqueueStage,
   redisConnection,
@@ -38,6 +39,8 @@ export type StageContext = {
   stage: StageName;
   attempt: number;
   submission: Submission;
+  /** Why AI must not see this submission (org setting, minors), or null. */
+  aiBlocked: string | null;
   keys: ArtefactKeys;
   storage: Storage;
   log: Logger;
@@ -214,6 +217,7 @@ export async function processStageJob(deps: PipelineDeps, job: Job<EvaluationJob
       stage,
       attempt,
       submission: evaluation.submission,
+      aiBlocked: await aiBlockedReason(deps.prisma, evaluation.submission),
       keys: artefactKeys(evaluation.submission.orgId, evaluationId),
       storage: deps.storage,
       log,

@@ -20,6 +20,7 @@ import { HttpError } from '../errors';
 import { currentAuth, currentOrg, policy } from '../auth/policy';
 import { evaluationScope } from '../auth/scope';
 import { audit, recordView, VIEW_WINDOW_MS } from '../audit';
+import { privacyNotice } from '../privacy';
 
 export type ReportRouteDeps = {
   prisma: PrismaClient;
@@ -307,7 +308,12 @@ export function sharedRouter(deps: ReportRouteDeps) {
             }),
           ]),
     ]);
-    res.json(report);
+    // Students reading their feedback see the privacy notice; reviewers don't need it.
+    res.json(
+      share.audience === 'student'
+        ? { ...report, privacy: await privacyNotice(prisma, share.evaluationId) }
+        : report,
+    );
   });
 
   return router;

@@ -2,7 +2,7 @@
 
 Source: [PRD.md](../PRD.md) (CodeLens — PRD & Execution Plan, v1 MERN), "Privacy and compliance", "Security and sandboxing", and the items [security.md](../security.md) and [Phase 14](phase-14-report.md) leave for this phase. Tick each box when it's done.
 
-**Status: draft, not started.** Items under "Decisions to confirm" are proposed defaults. The DPDP section is an engineering checklist for counsel, not legal advice.
+**Status: built; compliance gate open.** Everything below marked done is implemented and tested (integration suite). Gates 1, 3, 4 and 5 pass; gate 2 passes for the routes that hold student data (see below); gate 6 needs counsel. Real Google sign-in has only been tested with Google faked: it needs an OAuth client (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`). The DPDP section is an engineering checklist for counsel, not legal advice.
 
 Legend: **P0** must ship · **P1** should ship · **P2** stretch
 
@@ -12,64 +12,73 @@ Legend: **P0** must ship · **P1** should ship · **P2** stretch
 
 ### Fix first (found in the audit)
 
-- [ ] **P0** Request logs stop recording viva and share tokens from URLs
-- [ ] **P0** Audit entries survive when an evaluation is deleted
-- [ ] **P0** Viva grade overrides are audited, like score overrides
-- [ ] **P0** Production refuses AI stages until the provider's zero-data-retention is confirmed
+- [x] **P0** Request logs stop recording viva and share tokens from URLs
+- [x] **P0** Audit entries survive when an evaluation is deleted
+- [x] **P0** Viva grade overrides are audited, like score overrides
+- [x] **P0** Production refuses AI stages until the provider's zero-data-retention is confirmed
 
 ### Roles: org admin, evaluator, student; role-based access on every route
 
-- [ ] **P0** Sign-in with Google Workspace (see [Google SSO](#google-sso)) and server-side sessions
-- [ ] **P0** Every request runs as the signed-in user's org; `DEFAULT_ORG_ID` is removed outside development
-- [ ] **P0** One policy table decides what each role can do; every route declares its policy
-- [ ] **P0** A test fails when a route has no policy and isn't on the public list
-- [ ] **P0** Admins invite, change roles and remove users
-- [ ] **P0** Evaluators see only the cohorts they belong to (plus their own one-off evaluations)
-- [ ] **P0** Students see only their own reports, in the student view
-- [ ] **P1** Rate limits shared across API processes (Redis), per user instead of per IP
+- [x] **P0** Sign-in with Google Workspace (see [Google SSO](#google-sso)) and server-side sessions
+- [x] **P0** Every request runs as the signed-in user's org; `DEFAULT_ORG_ID` is removed outside development
+- [x] **P0** One policy table decides what each role can do; every route declares its policy
+- [x] **P0** A test fails when a route has no policy and isn't on the public list
+- [x] **P0** Admins invite, change roles and remove users
+- [x] **P0** Evaluators see only the cohorts they belong to (plus their own one-off evaluations)
+- [x] **P0** Students see only their own reports, in the student view
+- [ ] **P1** Rate limits shared across API processes (Redis), per user instead of per IP (not built)
 
 ### Audit log: who viewed and changed scores
 
-- [ ] **P0** Every audit entry records the acting user
-- [ ] **P0** Score, viva, rubric, share, export, webhook, user and deletion actions are logged
-- [ ] **P0** Report views are logged (one entry per user per report per 30 minutes)
-- [ ] **P0** Audit entries can't be edited or deleted through the app or the app's database role
-- [ ] **P1** Admin audit page with filters and CSV export
+- [x] **P0** Every audit entry records the acting user
+- [x] **P0** Score, viva, rubric, share, export, webhook, user and deletion actions are logged
+- [x] **P0** Report views are logged (one entry per user per report per 30 minutes)
+- [x] **P0** Audit entries can't be edited or deleted through the app or the app's database role
+- [x] **P1** Admin audit page with filters and CSV export
 
 ### Source retention 30 days default (configurable to 0); reports kept until deleted
 
-- [ ] **P0** Org setting `sourceRetentionDays`, default 30, range 0–365
-- [ ] **P0** Daily retention job removes source and source-derived artefacts past the window
-- [ ] **P0** Reports, scores and short evidence snippets stay until someone deletes them
-- [ ] **P0** Delete an evaluation, a submission, a cohort, or a student's data (erasure request)
-- [ ] **P1** Backups state their window, so deleted data is gone from backups within it
+- [x] **P0** Org setting `sourceRetentionDays`, default 30, range 0–365
+- [x] **P0** Daily retention job removes source and source-derived artefacts past the window
+- [x] **P0** Reports, scores and short evidence snippets stay until someone deletes them
+- [x] **P0** Delete an evaluation, a submission, a cohort, or a student's data (erasure request)
+- [ ] **P1** Backups state their window, so deleted data is gone from backups within it (deployment)
 
 ### Secrets encrypted with KMS
 
-- [ ] **P0** Envelope encryption: a data key per secret, wrapped by a KMS key
-- [ ] **P0** Covers evaluator `.env` values and webhook signing secrets
-- [ ] **P0** Existing `v1:` values still open; a script re-wraps them as `v2:`
-- [ ] **P0** Production refuses the local key provider
-- [ ] **P1** The API can only encrypt; only the worker can decrypt
+- [x] **P0** Envelope encryption: a data key per secret, wrapped by a KMS key
+- [x] **P0** Covers evaluator `.env` values and webhook signing secrets
+- [x] **P0** Existing `v1:` values still open; a script re-wraps them as `v2:`
+- [x] **P0** Production refuses the local key provider
+- [ ] **P1** The API can only encrypt; only the worker can decrypt (KMS roles at deployment)
 
 ### DPDP Act 2023 review for student data
 
-- [ ] **P0** Personal data inventory (below) reviewed and kept current
-- [ ] **P0** Data processing agreement template for colleges (CodeLens as processor)
-- [ ] **P0** Notice shown to students on viva and student report pages, with the college's grievance contact
-- [ ] **P0** Under-18 handling decided with counsel
-- [ ] **P0** Breach response runbook
+- [ ] **P0** Personal data inventory (below) reviewed and kept current (written in [dpdp.md](../dpdp.md); review by counsel pending)
+- [ ] **P0** Data processing agreement template for colleges (CodeLens as processor) (outline drafted in [dpdp.md](../dpdp.md) for counsel)
+- [x] **P0** Notice shown to students on viva and student report pages, with the college's grievance contact
+- [ ] **P0** Under-18 handling decided with counsel (built: cohorts can be marked, which turns AI off for them; the decision is counsel’s)
+- [x] **P0** Breach response runbook
 - [ ] **P0** Counsel sign-off recorded in this doc
 
 ### Google SSO (first sign-in method, decided 2026-11-24)
 
-- [ ] **P0** Google sign-in through OIDC (authorization code flow with PKCE)
-- [ ] **P0** Only invited emails or the org's allowed Workspace domains can sign in
-- [ ] **P0** No passwords are stored anywhere
-- [ ] **P1** Email sign-in links for invited users at colleges without Google Workspace
-- [ ] **P2** Microsoft Entra ID through the same OIDC code
+- [x] **P0** Google sign-in through OIDC (authorization code flow with PKCE)
+- [x] **P0** Only invited emails or the org's allowed Workspace domains can sign in
+- [x] **P0** No passwords are stored anywhere
+- [ ] **P1** Email sign-in links for invited users at colleges without Google Workspace (not built)
+- [ ] **P2** Microsoft Entra ID through the same OIDC code (not built)
 
 **Exit gate 15:**
+
+**Gate status (2026-11-25):**
+
+- **1. No open routes: passes.** `tests/integration/routes.int.test.ts` walks Express's route stack: every route outside the public routers has a policy, and each refuses a request without a session.
+- **2. Isolation: passes for student data.** Cohorts, submissions and evaluations (and the report, score, viva, evidence, PDF, share and delete routes built on them) go through one scope; cross-org and cross-cohort users get 404 (`access`, `evaluations-api`, `report`, `cohorts` tests). Roles are checked against the policy table for staff, admin-only and student routes. Not every route has its own cross-org case.
+- **3. Accountability: passes.** Route-written entries always name the user (`accountability`, `scoring`, `viva`, `access` tests); system entries (retention, link views) have no actor by design.
+- **4. Retention: passes.** `retention.int.test.ts`: windows of 1 day and 0, report still renders, viva code kept only while a link can be answered.
+- **5. Keys: passes.** `secrets.test.ts` (production refuses the local provider; Cloud KMS wraps only the data key) and `secrets.int.test.ts` (every v1 value opens after re-wrapping to v2).
+- **6. Compliance: open** until counsel signs off [dpdp.md](../dpdp.md).
 
 1. **No open routes:** an automated test walks every registered API route and proves each one rejects a request with no session, except the public list (`/health`, `/auth/*`, `/shared/:token`, `/viva/:token…`).
 2. **Isolation:** for every route, a user from another org gets 404, and each role gets exactly what the policy table allows.

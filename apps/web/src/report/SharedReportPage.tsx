@@ -1,4 +1,5 @@
-import type { ReportView } from '@codelens/shared';
+import type { PrivacyNotice as PrivacyNoticeData, ReportView } from '@codelens/shared';
+import { PrivacyNotice } from '../student/PrivacyNotice';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useParams } from 'react-router-dom';
@@ -35,7 +36,8 @@ export function SharedReportPage() {
   }, []);
   const report = useQuery({
     queryKey: ['shared', token],
-    queryFn: () => api<ReportView>(`/shared/${encodeURIComponent(token)}`),
+    queryFn: () =>
+      api<ReportView & { privacy?: PrivacyNoticeData }>(`/shared/${encodeURIComponent(token)}`),
     retry: false,
     refetchOnMount: 'always',
     gcTime: 0,
@@ -62,7 +64,12 @@ export function SharedReportPage() {
               </p>
             </div>
           )}
-          {report.data && <ReportBody report={report.data} />}
+          {report.data && (
+            <div className="grid gap-6">
+              <ReportBody report={report.data} />
+              <PrivacyNotice notice={report.data.privacy} />
+            </div>
+          )}
         </main>
       </div>
     </div>

@@ -53,3 +53,13 @@ export const UpdateOrgSettingsSchema = z
 
 /** Body of `POST /org/erasure`. */
 export const ErasureSchema = z.strictObject({ studentRef: z.string().trim().min(3).max(320) });
+
+/** Shown on viva and student report pages. */
+export type PrivacyNotice = {
+  organization: string;
+  grievanceContact: string | null;
+  lawfulBasis: (typeof LAWFUL_BASES)[number] | null;
+  sourceRetentionDays: number;
+  /** Whether an AI provider processes this student's code and answers. */
+  aiUsed: boolean;
+};
