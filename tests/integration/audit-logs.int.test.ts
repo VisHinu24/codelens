@@ -87,6 +87,52 @@ describe('audit entries', () => {
     const kept = await prisma.auditLog.findUniqueOrThrow({ where: { id: entry.id } });
     expect(kept.evaluationId).toBeNull();
     expect(kept.subject).toMatchObject({ evaluationId: evaluation.id });
-    await prisma.auditLog.delete({ where: { id: entry.id } });
+  });
+
+  it("can't be edited, deleted or truncated, even by the app's database role", async () => {
+    const entry = await prisma.auditLog.create({
+      data: { orgId, action: 'score.override', note: 'original' },
+    });
+    await expect(
+      prisma.auditLog.update({ where: { id: entry.id }, data: { note: 'changed' } }),
+    ).rejects.toThrow(/cannot be changed/);
+    await expect(prisma.auditLog.delete({ where: { id: entry.id } })).rejects.toThrow(
+      /cannot be deleted/,
+    );
+    await expect(prisma.$executeRawUnsafe('TRUNCATE "AuditLog"')).rejects.toThrow(
+      /cannot be truncated/,
+    );
+    expect((await prisma.auditLog.findUniqueOrThrow({ where: { id: entry.id } })).note).toBe(
+      'original',
+    );
+  });
+
+  it('lets only an erasure request replace the subject snapshot', async () => {
+    const entry = await prisma.auditLog.create({
+      data: { orgId, action: 'score.override', subject: { submitterName: 'Real Name' } },
+    });
+    await expect(
+      prisma.auditLog.update({
+        where: { id: entry.id },
+        data: { subject: { submitterName: 'x' } },
+      }),
+    ).rejects.toThrow(/cannot be changed/);
+    await prisma.$transaction([
+      prisma.$executeRawUnsafe("SELECT set_config('codelens.audit_erasure', 'on', true)"),
+      prisma.auditLog.update({
+        where: { id: entry.id },
+        data: { subject: { submitterName: 'Student 1a2b' } },
+      }),
+    ]);
+    expect((await prisma.auditLog.findUniqueOrThrow({ where: { id: entry.id } })).subject).toEqual({
+      submitterName: 'Student 1a2b',
+    });
+  });
+
+  it('go away only together with their organization', async () => {
+    const org = await prisma.organization.create({ data: { name: 'Temporary org' } });
+    await prisma.auditLog.create({ data: { orgId: org.id, action: 'user.invited' } });
+    await prisma.organization.delete({ where: { id: org.id } });
+    expect(await prisma.auditLog.count({ where: { orgId: org.id } })).toBe(0);
   });
 });

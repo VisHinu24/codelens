@@ -39,6 +39,7 @@ import { z } from 'zod';
 import { HttpError } from '../errors';
 import { currentAuth, currentOrg, policy } from '../auth/policy';
 import { cohortScope } from '../auth/scope';
+import { audit } from '../audit';
 import { customRubric } from '../rubrics';
 
 export type CohortRouteDeps = {
@@ -266,6 +267,11 @@ export function cohortsRouter(deps: CohortRouteDeps) {
       }
     }
     const count = (s: string) => results.filter((r) => r.status === s).length;
+    await audit(prisma, {
+      action: 'cohort.submissions_imported',
+      target: id,
+      after: { created: count('created'), skipped: count('skipped'), invalid: count('invalid') },
+    });
     res.status(207).json({
       created: count('created'),
       skipped: count('skipped'),
@@ -357,6 +363,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
       prisma.auditLog.create({
         data: {
           orgId: currentOrg(),
+          actorId: currentAuth().userId,
           action: 'cohort.rubric_changed',
           target: id,
           before: cohort.rubric
@@ -382,6 +389,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
       prisma.auditLog.create({
         data: {
           orgId: currentOrg(),
+          actorId: currentAuth().userId,
           action: 'cohort.rubric_changed',
           target: id,
           before: { name: cohort.rubric?.name, version: cohort.rubric?.version },
@@ -411,6 +419,11 @@ export function cohortsRouter(deps: CohortRouteDeps) {
       sort,
       dir,
     );
+    await audit(prisma, {
+      action: 'export.csv',
+      target: id,
+      after: { format, rows: rows.length, cohort: cohort.name },
+    });
     res
       .status(200)
       .set({

@@ -5,6 +5,7 @@ import type { SecretBox } from '@codelens/server';
 import { CreateWebhookSchema, WebhookParamsSchema, type WebhookView } from '@codelens/shared';
 import { Router } from 'express';
 import { randomBytes } from 'node:crypto';
+import { audit } from '../audit';
 import { HttpError } from '../errors';
 import { currentOrg, policy } from '../auth/policy';
 
@@ -63,13 +64,23 @@ export function webhooksRouter(deps: WebhookRouteDeps) {
         secretSealed: deps.secrets.seal({ secret }),
       },
     });
+    await audit(prisma, {
+      action: 'webhook.created',
+      target: endpoint.id,
+      after: { host: url.host, events: body.events },
+    });
     res.status(201).json({ id: endpoint.id, url: endpoint.url, events: endpoint.events, secret });
   });
 
   router.delete('/:id', policy('webhook.manage'), async (req, res) => {
     const { id } = WebhookParamsSchema.parse(req.params);
-    await findEndpoint(id);
+    const endpoint = await findEndpoint(id);
     await prisma.webhookEndpoint.delete({ where: { id } });
+    await audit(prisma, {
+      action: 'webhook.deleted',
+      target: id,
+      before: { host: new URL(endpoint.url).host },
+    });
     res.status(204).end();
   });
 

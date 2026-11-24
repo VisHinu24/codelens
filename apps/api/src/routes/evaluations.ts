@@ -39,6 +39,7 @@ import type { z } from 'zod';
 import { HttpError } from '../errors';
 import { currentAuth, currentOrg, policy, withAuth } from '../auth/policy';
 import { cohortScope, evaluationScope, submissionScope } from '../auth/scope';
+import { audit } from '../audit';
 import { customRubric } from '../rubrics';
 
 export type EvaluationRouteDeps = {
@@ -266,6 +267,12 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
       include: { evaluations: true },
     });
     const evaluation = created.evaluations[0]!;
+    await audit(prisma, {
+      action: 'evaluation.created',
+      evaluationId: evaluation.id,
+      after: { source: submission.source, cohortId: submission.cohortId ?? null },
+      subject: { evaluationId: evaluation.id, submitterName: submission.submitterName },
+    });
 
     await enqueueOrFail(evaluation.id, 'ingest', 'evaluation');
 
@@ -430,6 +437,14 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
       { id, submissionId: evaluation.submissionId, rubricId: evaluation.rubricId, statuses },
       sealed,
     );
+    // Names only: values never reach logs or the audit trail.
+    await audit(prisma, {
+      action: 'env.set',
+      evaluationId: rerun.id,
+      target: id,
+      after: { keys: Object.keys(env).sort() },
+      subject: { evaluationId: rerun.id, submitterName: evaluation.submission.submitterName },
+    });
     await enqueueOrFail(rerun.id, ENV_RERUN_FROM, 're-run');
     res
       .status(202)

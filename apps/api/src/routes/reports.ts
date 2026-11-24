@@ -17,8 +17,9 @@ import { Router } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { HttpError } from '../errors';
-import { currentOrg, policy } from '../auth/policy';
+import { currentAuth, currentOrg, policy } from '../auth/policy';
 import { evaluationScope } from '../auth/scope';
+import { audit, recordView, VIEW_WINDOW_MS } from '../audit';
 
 export type ReportRouteDeps = {
   prisma: PrismaClient;
@@ -85,7 +86,9 @@ export function reportsRouter(deps: ReportRouteDeps) {
 
   router.get('/:id/report', policy('report.read'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
-    res.json(await evaluatorReport(id));
+    const report = await evaluatorReport(id);
+    await recordView(prisma, id, 'evaluator');
+    res.json(report);
   });
 
   router.get('/:id/evidence/:evidenceId', policy('report.read'), async (req, res) => {
@@ -93,6 +96,7 @@ export function reportsRouter(deps: ReportRouteDeps) {
     await requireEvaluation(id);
     const item = await resolveEvidence({ ...deps, orgId: currentOrg() }, id, evidenceId);
     if (!item) throw new HttpError(404, 'evidence_unavailable', 'This evidence is unavailable');
+    await recordView(prisma, id, 'evaluator');
     res.json(item);
   });
 
@@ -168,6 +172,11 @@ export function reportsRouter(deps: ReportRouteDeps) {
     if (row?.status !== 'completed' || !row.storageKey) {
       throw new HttpError(409, 'pdf_not_ready', 'Generate the PDF first');
     }
+    await audit(prisma, {
+      action: 'export.pdf',
+      evaluationId: id,
+      subject: { evaluationId: id, submitterName: report.header.submitterName },
+    });
     res
       .status(200)
       .set({
@@ -203,6 +212,7 @@ export function reportsRouter(deps: ReportRouteDeps) {
       prisma.auditLog.create({
         data: {
           orgId: currentOrg(),
+          actorId: currentAuth().userId,
           evaluationId: id,
           action: 'share.created',
           target: body.audience,
@@ -227,6 +237,7 @@ export function reportsRouter(deps: ReportRouteDeps) {
         prisma.auditLog.create({
           data: {
             orgId: currentOrg(),
+            actorId: currentAuth().userId,
             evaluationId: id,
             action: 'share.revoked',
             target: share.audience,
@@ -271,10 +282,31 @@ export function sharedRouter(deps: ReportRouteDeps) {
       share.audience,
     );
     if (!report) throw new HttpError(404, 'not_found', 'This link is not valid');
-    await prisma.reportShare.update({
-      where: { id: share.id },
-      data: { viewCount: { increment: 1 }, lastViewedAt: new Date() },
-    });
+    // A link view has no signed-in actor; one entry per link per 30 minutes is enough.
+    const quiet = share.lastViewedAt && Date.now() - share.lastViewedAt.getTime() < VIEW_WINDOW_MS;
+    await prisma.$transaction([
+      prisma.reportShare.update({
+        where: { id: share.id },
+        data: { viewCount: { increment: 1 }, lastViewedAt: new Date() },
+      }),
+      ...(quiet
+        ? []
+        : [
+            prisma.auditLog.create({
+              data: {
+                orgId: share.evaluation.submission.orgId,
+                evaluationId: share.evaluationId,
+                action: 'share.viewed',
+                target: share.id,
+                after: { audience: share.audience },
+                subject: {
+                  evaluationId: share.evaluationId,
+                  submitterName: report.header.submitterName,
+                },
+              },
+            }),
+          ]),
+    ]);
     res.json(report);
   });
 

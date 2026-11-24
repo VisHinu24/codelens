@@ -112,7 +112,6 @@ afterAll(async () => {
   await reportsQueue.obliterate({ force: true });
   await reportsQueue.close();
   await prisma.submission.deleteMany({ where: { cohortId } });
-  await prisma.auditLog.deleteMany({ where: { target: cohortId } });
   await prisma.cohort.deleteMany({ where: { id: cohortId } });
   await prisma.rubric.deleteMany({ where: { id: { in: [...rubricIds] } } });
   await prisma.webhookEndpoint.deleteMany({ where: { orgId, url: { contains: 'codelens-test' } } });

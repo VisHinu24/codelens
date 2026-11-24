@@ -22,7 +22,7 @@ import { Router } from 'express';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { HttpError } from '../errors';
-import { currentOrg, policy } from '../auth/policy';
+import { currentAuth, currentOrg, policy } from '../auth/policy';
 import { evaluationScope } from '../auth/scope';
 
 export type VivaRouteDeps = {
@@ -245,6 +245,7 @@ export function vivaRouters(deps: VivaRouteDeps) {
     const audit = prisma.auditLog.create({
       data: {
         orgId: currentOrg(),
+        actorId: currentAuth().userId,
         evaluationId: id,
         action: body.grade === null ? 'viva.grade_override_removed' : 'viva.grade_override',
         target: `question ${q.position}`,
@@ -269,8 +270,7 @@ export function vivaRouters(deps: VivaRouteDeps) {
               overrideGrade: body.grade,
               overrideNote: body.note ?? null,
               overriddenAt: new Date(),
-              // Set from the signed-in user once auth exists (Phase 15).
-              overriddenById: null,
+              overriddenById: currentAuth().userId,
               grade: body.grade,
             },
     });

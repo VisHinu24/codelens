@@ -2,15 +2,18 @@
  * `/org/*`, admins only: the org's users and invites. Removing a user keeps their row (audit
  * entries still name them) but signs them out everywhere and stops them signing in.
  */
-import type { PrismaClient } from '@codelens/db';
+import type { Prisma, PrismaClient } from '@codelens/db';
+import { csvCell } from '@codelens/report';
 import { USER_ROLES } from '@codelens/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { currentAuth, currentOrg, policy } from '../auth/policy';
+import { submissionScope } from '../auth/scope';
 import { revokeUserSessions } from '../auth/sessions';
 import { HttpError } from '../errors';
 
 const INVITE_DAYS = 14;
+const AUDIT_CSV_MAX = 10_000;
 const IdSchema = z.string().min(1).max(64);
 const InviteSchema = z.strictObject({
   email: z.email().max(320),
@@ -145,5 +148,100 @@ export function orgRouter(deps: { prisma: PrismaClient }) {
     res.status(204).end();
   });
 
+  // ---- Audit log: admins see the org's entries; evaluators see entries about evaluations they
+  // can open, and their own actions.
+
+  const AuditQuerySchema = z.object({
+    action: z.string().max(64).optional(),
+    actorId: z.string().max(64).optional(),
+    evaluationId: z.string().max(64).optional(),
+    from: z.iso.datetime().optional(),
+    to: z.iso.datetime().optional(),
+    cursor: z.string().max(64).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+  });
+
+  function auditWhere(q: z.infer<typeof AuditQuerySchema>): Prisma.AuditLogWhereInput {
+    const { orgId, role, userId } = currentAuth();
+    const base: Prisma.AuditLogWhereInput = {
+      orgId,
+      ...(q.action ? { action: q.action } : {}),
+      ...(q.actorId ? { actorId: q.actorId } : {}),
+      ...(q.evaluationId ? { evaluationId: q.evaluationId } : {}),
+      ...(q.from || q.to
+        ? {
+            createdAt: {
+              ...(q.from ? { gte: new Date(q.from) } : {}),
+              ...(q.to ? { lte: new Date(q.to) } : {}),
+            },
+          }
+        : {}),
+    };
+    if (role === 'admin') return base;
+    return {
+      AND: [base, { OR: [{ actorId: userId }, { evaluation: { submission: submissionScope() } }] }],
+    };
+  }
+
+  const auditRows = (where: Prisma.AuditLogWhereInput, take: number, cursor?: string) =>
+    prisma.auditLog.findMany({
+      where,
+      include: { actor: { select: { email: true, name: true } } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+
+  router.get('/audit', policy('audit.read'), async (req, res) => {
+    const q = AuditQuerySchema.parse(req.query);
+    const rows = await auditRows(auditWhere(q), q.limit + 1, q.cursor);
+    const page = rows.slice(0, q.limit);
+    res.json({
+      items: page.map((a) => ({
+        id: a.id,
+        at: a.createdAt.toISOString(),
+        action: a.action,
+        target: a.target,
+        actor: a.actor,
+        evaluationId: a.evaluationId,
+        subject: a.subject,
+        before: a.before,
+        after: a.after,
+        note: a.note,
+      })),
+      nextCursor: rows.length > q.limit ? page.at(-1)!.id : null,
+    });
+  });
+
+  router.get('/audit.csv', policy('audit.read'), async (req, res) => {
+    const q = AuditQuerySchema.parse(req.query);
+    const rows = await auditRows(auditWhere(q), AUDIT_CSV_MAX);
+    const json = (v: unknown) => (v === null || v === undefined ? '' : JSON.stringify(v));
+    const lines = [
+      ['time', 'action', 'actor', 'target', 'evaluation', 'subject', 'before', 'after', 'note'],
+      ...rows.map((a) => [
+        a.createdAt.toISOString(),
+        a.action,
+        a.actor?.email ?? '',
+        a.target ?? '',
+        a.evaluationId ?? '',
+        json(a.subject),
+        json(a.before),
+        json(a.after),
+        a.note ?? '',
+      ]),
+    ];
+    await audit('audit.exported', 'csv', { rows: rows.length });
+    res
+      .status(200)
+      .set({
+        'content-type': 'text/csv; charset=utf-8',
+        'content-disposition': 'attachment; filename="codelens-audit.csv"',
+        'cache-control': 'no-store',
+      })
+      .send(
+        `${String.fromCharCode(0xfeff)}${lines.map((l) => l.map(csvCell).join(',')).join('\r\n')}\r\n`,
+      );
+  });
   return router;
 }

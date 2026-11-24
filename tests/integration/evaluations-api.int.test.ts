@@ -119,7 +119,11 @@ describe('rubric at submission', () => {
     expect(row.rubric?.name).toBe('Custom');
     expect(row.rubric?.weights).toMatchObject(weights);
     expect(row.rubric?.thresholds).toEqual({ excellent: 85, good: 70, average: 50 });
-    expect(row.auditLogs.map((a) => a.action)).toEqual(['score.rubric_set_at_submission']);
+    expect(row.auditLogs.map((a) => a.action).sort()).toEqual([
+      'evaluation.created',
+      'score.rubric_set_at_submission',
+    ]);
+    expect(row.auditLogs.every((a) => a.actorId)).toBe(true);
   });
 
   it('works on a zip upload', async () => {

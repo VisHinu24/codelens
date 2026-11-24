@@ -24,7 +24,7 @@ import {
 } from '@codelens/shared';
 import { Router } from 'express';
 import { HttpError } from '../errors';
-import { currentOrg, policy } from '../auth/policy';
+import { currentAuth, currentOrg, policy } from '../auth/policy';
 import { evaluationScope } from '../auth/scope';
 import { customRubric } from '../rubrics';
 
@@ -158,6 +158,7 @@ export function scoresRouter(deps: ScoreRouteDeps) {
       prisma.auditLog.create({
         data: {
           orgId: currentOrg(),
+          actorId: currentAuth().userId,
           evaluationId: id,
           action: 'score.rubric_changed',
           target: 'rubric',
@@ -181,6 +182,7 @@ export function scoresRouter(deps: ScoreRouteDeps) {
       await prisma.auditLog.create({
         data: {
           orgId: currentOrg(),
+          actorId: currentAuth().userId,
           evaluationId: id,
           action: 'score.rubric_reset',
           target: 'rubric',
@@ -214,13 +216,13 @@ export function scoresRouter(deps: ScoreRouteDeps) {
                 overrideRaw: Math.round(body.raw * 10) / 10,
                 overrideNote: body.note,
                 overriddenAt: new Date(),
-                // The signed-in evaluator once auth exists (Phase 15).
-                overriddenById: null,
+                overriddenById: currentAuth().userId,
               },
       }),
       prisma.auditLog.create({
         data: {
           orgId: currentOrg(),
+          actorId: currentAuth().userId,
           evaluationId: id,
           action: body.raw === null ? 'score.override_removed' : 'score.override',
           target: category,

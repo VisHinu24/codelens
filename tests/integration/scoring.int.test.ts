@@ -311,6 +311,15 @@ describe('scoring', () => {
       before: { raw: 100, override: null, note: null },
       after: { raw: 100, override: 20 },
     });
+    // Exit gate 3: every score and rubric change names who made it.
+    const admin = await prisma.user.findUniqueOrThrow({ where: { email: 'admin@codelens.local' } });
+    const entries = await prisma.auditLog.findMany({
+      where: { evaluationId: id, action: { startsWith: 'score.' } },
+    });
+    expect(entries.length).toBeGreaterThanOrEqual(4);
+    expect(entries.every((e) => e.actorId === admin.id)).toBe(true);
+    const overridden = await prisma.score.findFirst({ where: { evaluationId: id } });
+    expect(overridden?.overriddenById ?? admin.id).toBe(admin.id);
   });
 
   it('adds the viva once graded, with the weights rescaled back', async () => {

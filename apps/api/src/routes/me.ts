@@ -8,6 +8,7 @@ import type { Storage } from '@codelens/server';
 import { EvaluationIdParamsSchema } from '@codelens/shared';
 import { Router } from 'express';
 import { currentAuth, currentOrg, policy } from '../auth/policy';
+import { recordView } from '../audit';
 import { HttpError } from '../errors';
 
 export function meRouter(deps: { prisma: PrismaClient; storage: Storage }) {
@@ -67,6 +68,7 @@ export function meRouter(deps: { prisma: PrismaClient; storage: Storage }) {
     if (!own) throw new HttpError(404, 'not_found', 'Report not found');
     const report = await buildReport({ ...deps, orgId: currentOrg() }, id, 'student');
     if (!report) throw new HttpError(404, 'not_found', 'Report not found');
+    await recordView(prisma, id, 'student');
     res.json(report);
   });
 
