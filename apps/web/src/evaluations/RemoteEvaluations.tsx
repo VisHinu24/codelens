@@ -41,7 +41,9 @@ export function RemoteEvaluations({ repoUrl }: { repoUrl: string }) {
   const runs = useQuery({
     queryKey: ['remote-evaluations'],
     queryFn: () => api<{ runs: RemoteRun[] }>('/dev/remote-evaluations'),
-    retry: false,
+    // 404 means "not configured"; anything else may be the API restarting, so try again.
+    retry: (count, e) => !(e instanceof ApiError && e.status === 404) && count < 3,
+    retryDelay: 2000,
     refetchInterval: (q) => (q.state.data?.runs.some((r) => !settled(r)) ? 15_000 : false),
   });
   const start = useMutation({

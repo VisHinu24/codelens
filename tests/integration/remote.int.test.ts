@@ -42,6 +42,7 @@ const requestId = randomUUID().replace(/-/g, '').slice(0, 12);
 let dir = '';
 let evaluationId = '';
 let zip: Buffer;
+let zipFailures = 1;
 const calls: Array<{ url: string; method: string; body: unknown; auth: string | null }> = [];
 
 /** Zips the exported bundle the way the workflow's artifact holds it: under bundle/. */
@@ -96,7 +97,11 @@ const fakeGitHub = vi.fn(async (input: string | URL | Request, init?: RequestIni
       ],
     });
   }
-  if (url.endsWith('/actions/artifacts/9/zip')) return new Response(zip);
+  if (url.endsWith('/actions/artifacts/9/zip')) {
+    // The first download drops on the network, like a flaky connection; it must be retried.
+    if (zipFailures-- > 0) throw new TypeError('fetch failed');
+    return new Response(zip);
+  }
   return json({ message: 'Not Found' }, 404);
 });
 
@@ -106,7 +111,7 @@ const app = createApp({
   storage,
   logger,
   orgId,
-  remote: { ...remote, fetch: fakeGitHub },
+  remote: { ...remote, fetch: fakeGitHub, retryMs: 100 },
 });
 
 beforeAll(async () => {
@@ -140,6 +145,9 @@ afterAll(async () => {
   await prisma.evaluation
     .findUnique({ where: { id: evaluationId }, select: { submissionId: true } })
     .then((e) => e && prisma.submission.delete({ where: { id: e.submissionId } }));
+  const state = await storage.getJson<Record<string, unknown>>('dev-remote/imports.json');
+  delete state[requestId];
+  await storage.putJson('dev-remote/imports.json', state);
   await rm(dir, { recursive: true, force: true });
   await queue.close();
   storage.destroy();
@@ -184,6 +192,7 @@ describe('remote evaluations (development)', () => {
       run = (await request(app).get('/dev/remote-evaluations')).body.runs[0];
     }
     expect(run).toMatchObject({ evaluationId, error: null, importing: false });
+    expect(calls.filter((c) => c.url.endsWith('/zip')).length).toBe(2);
     expect(await prisma.evaluation.findUnique({ where: { id: evaluationId } })).not.toBeNull();
     expect(await storage.getText(`${orgId}/${evaluationId}/logs/boot.log`)).toBe('ok\n');
 

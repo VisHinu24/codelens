@@ -25,6 +25,8 @@ export type RemoteConfig = {
   ref: string;
   /** Tests replace GitHub with this. */
   fetch?: typeof fetch;
+  /** Wait before retrying a download that failed on the network (default one minute). */
+  retryMs?: number;
 };
 
 export type RemoteRun = {
@@ -56,6 +58,7 @@ const TITLE = /^Remote evaluation ([a-f0-9]{8,32}) (\S+)$/;
 const WORKFLOW_URL = /^https:\/\/(github\.com|gitlab\.com)\/[A-Za-z0-9._/-]+$/;
 const MAX_ARTIFACT_BYTES = 300 * 1024 * 1024;
 const STATE_KEY = 'dev-remote/imports.json';
+const RETRY_MS = 60_000;
 
 const StartSchema = z.strictObject({ repoUrl: RepoUrlSchema });
 
@@ -70,6 +73,8 @@ export function remoteRouter(deps: {
   const http = remote.fetch ?? fetch;
   const router = Router();
   const inFlight = new Set<string>();
+  /** Runs whose download failed on the network, and when to try them again. */
+  const retryAt = new Map<string, number>();
 
   async function github(path: string, init: RequestInit = {}) {
     const res = await http(`https://api.github.com/repos/${remote.repo}${path}`, {
@@ -117,6 +122,7 @@ export function remoteRouter(deps: {
       // GitHub redirects to signed storage; fetch drops the token on that cross-site redirect.
       const res = await github(
         artifact.archive_download_url.replace(`https://api.github.com/repos/${remote.repo}`, ''),
+        { signal: AbortSignal.timeout(5 * 60_000) },
       );
       const zip = join(dir, 'results.zip');
       await writeFile(zip, Buffer.from(await res.arrayBuffer()));
@@ -130,8 +136,18 @@ export function remoteRouter(deps: {
       logger.info({ requestId, ...result }, 'remote evaluation imported');
       await record(result.evaluationIds, null);
     } catch (err) {
-      logger.error({ err, requestId }, 'remote evaluation import failed');
-      await record([], 'The results could not be imported (see the API log)');
+      // Network trouble or a GitHub error: try again on a later poll instead of giving up.
+      const network =
+        err instanceof HttpError ||
+        (err instanceof Error &&
+          (err.name === 'TimeoutError' || err.message.startsWith('fetch failed')));
+      if (network) {
+        logger.warn({ err, requestId }, 'remote evaluation download failed; retrying in a minute');
+        retryAt.set(requestId, Date.now() + (remote.retryMs ?? RETRY_MS));
+      } else {
+        logger.error({ err, requestId }, 'remote evaluation import failed');
+        await record([], 'The results could not be imported (see the API log)');
+      }
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -166,7 +182,12 @@ export function remoteRouter(deps: {
       if (!m) continue;
       const [, requestId, repoUrl] = m as unknown as [string, string, string];
       const done = state[requestId];
-      if (run.status === 'completed' && !done && !inFlight.has(requestId)) {
+      if (
+        run.status === 'completed' &&
+        !done &&
+        !inFlight.has(requestId) &&
+        (retryAt.get(requestId) ?? 0) <= Date.now()
+      ) {
         inFlight.add(requestId);
         void importRun(run, requestId).finally(() => inFlight.delete(requestId));
       }
