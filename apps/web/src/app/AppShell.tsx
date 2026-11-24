@@ -1,6 +1,19 @@
 import type { UserRoleName } from '@codelens/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { FileText, List, LogOut, Menu, Moon, Plug, Plus, Sun, Users, X } from 'lucide-react';
+import {
+  FileText,
+  List,
+  LogOut,
+  Menu,
+  Moon,
+  Plug,
+  Plus,
+  ScrollText,
+  Settings,
+  Sun,
+  Users,
+  X,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { api } from '../api';
@@ -29,6 +42,14 @@ const NAV = [
     to: '/integrations',
     label: 'Grades and webhooks',
     icon: Plug,
+    end: true,
+    roles: ['admin'] as UserRoleName[],
+  },
+  { to: '/audit', label: 'Audit log', icon: ScrollText, end: true, roles: STAFF },
+  {
+    to: '/settings',
+    label: 'Settings',
+    icon: Settings,
     end: true,
     roles: ['admin'] as UserRoleName[],
   },

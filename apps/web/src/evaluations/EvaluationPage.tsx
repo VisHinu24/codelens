@@ -1,6 +1,6 @@
 import type { ReportView } from '@codelens/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api';
 import { PdfButton, ShareButton } from '../report/ReportActions';
 import { ReportBody } from '../report/ReportBody';
@@ -24,6 +24,15 @@ export function EvaluationPage() {
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ['report', id] });
       void client.invalidateQueries({ queryKey: ['evaluations'] });
+    },
+  });
+
+  const navigate = useNavigate();
+  const remove = useMutation({
+    mutationFn: () => api(`/evaluations/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['evaluations'] });
+      navigate('/evaluations', { replace: true });
     },
   });
 
@@ -70,9 +79,9 @@ export function EvaluationPage() {
   return (
     <div>
       {crumb}
-      {retry.isError && (
+      {(retry.error ?? remove.error) && (
         <p role="alert" className="mb-4 rounded-lg bg-invert px-4 py-3 text-on-invert">
-          {retry.error.message}
+          {(retry.error ?? remove.error)!.message}
         </p>
       )}
       <ReportBody
@@ -101,6 +110,19 @@ export function EvaluationPage() {
                   version={`${r.verdict.total}-${r.verdict.adjusted}-${r.header.finishedAt}`}
                 />
                 <ShareButton id={id} />
+                <Button
+                  disabled={remove.isPending}
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        'Delete this evaluation, its report and every stored file? This cannot be undone.',
+                      )
+                    )
+                      remove.mutate();
+                  }}
+                >
+                  {remove.isPending ? 'Deleting' : 'Delete'}
+                </Button>
               </>
             )}
           </>

@@ -1,5 +1,7 @@
 import { Link, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { AppShell } from './app/AppShell';
+import { AuditPage } from './admin/AuditPage';
+import { SettingsPage } from './admin/SettingsPage';
 import { SignInPage } from './auth/SignInPage';
 import { useAuth } from './auth/useAuth';
 import { MyReportPage, MyReportsPage } from './student/MyReports';
@@ -93,6 +95,8 @@ export function App() {
         <Route path="/cohorts" element={<CohortsPage />} />
         <Route path="/cohorts/:id" element={<CohortPage />} />
         <Route path="/integrations" element={<IntegrationsPage />} />
+        <Route path="/audit" element={<AuditPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

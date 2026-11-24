@@ -7,10 +7,11 @@ import {
   type ScoreCategory,
 } from '@codelens/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Download, Flag, Plus } from 'lucide-react';
+import { ChevronRight, Download, Flag, Plus, Users } from 'lucide-react';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
+import { useAuth } from '../auth/useAuth';
 import { BAND_LABEL, repoName, RUN_LABEL } from '../evaluations/stages';
 import { Button, buttonClass } from '../ui/Button';
 import { parseClassList } from './classList';
@@ -336,10 +337,124 @@ function Heat({ value }: { value: number | undefined }) {
   );
 }
 
+type Member = { id: string; email: string; name: string | null; role: string };
+
+/** Who can see this cohort. Evaluators only see cohorts they belong to. */
+function Members({
+  id,
+  canDelete,
+  onDeleted,
+}: {
+  id: string;
+  canDelete: boolean;
+  onDeleted: () => void;
+}) {
+  const client = useQueryClient();
+  const [email, setEmail] = useState('');
+  const members = useQuery({
+    queryKey: ['cohort-members', id],
+    queryFn: () => api<{ items: Member[] }>(`/cohorts/${id}/members`),
+  });
+  const refresh = () => client.invalidateQueries({ queryKey: ['cohort-members', id] });
+  const add = useMutation({
+    mutationFn: () =>
+      api(`/cohorts/${id}/members`, { method: 'POST', body: { email: email.trim() } }),
+    onSuccess: () => {
+      setEmail('');
+      void refresh();
+    },
+  });
+  const remove = useMutation({
+    mutationFn: (userId: string) => api(`/cohorts/${id}/members/${userId}`, { method: 'DELETE' }),
+    onSuccess: refresh,
+  });
+  const destroy = useMutation({
+    mutationFn: () => api(`/cohorts/${id}`, { method: 'DELETE' }),
+    onSuccess: onDeleted,
+  });
+  const error = add.error ?? remove.error ?? destroy.error;
+
+  return (
+    <section className="grid gap-3 rounded-xl bg-surface p-5 ring-1 ring-line ring-inset">
+      <div>
+        <h2 className="text-lg font-medium">Members</h2>
+        <p className="mt-1 text-[13px] text-fg-2">
+          Evaluators see only the cohorts they belong to. Admins see every cohort
+        </p>
+      </div>
+      <form
+        className="flex flex-wrap gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (email.trim()) add.mutate();
+        }}
+      >
+        <input
+          type="email"
+          aria-label="Evaluator email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="evaluator@college.edu"
+          className="h-9 min-w-0 flex-1 rounded-lg border border-line bg-bg px-3 text-fg placeholder:text-fg-3 focus:outline-2 focus:outline-bracket"
+        />
+        <Button type="submit" disabled={!email.trim() || add.isPending}>
+          Add member
+        </Button>
+      </form>
+      {error && (
+        <p role="alert" className="text-[13px]">
+          {error.message}
+        </p>
+      )}
+      <ul>
+        {members.data?.items.map((m) => (
+          <li
+            key={m.id}
+            className="flex items-center justify-between gap-3 border-t border-line py-2"
+          >
+            <span className="min-w-0 truncate text-[13px]">
+              {m.name ?? m.email}
+              <span className="ml-2 font-mono text-xs text-fg-3">{m.role}</span>
+            </span>
+            <button
+              type="button"
+              disabled={remove.isPending}
+              onClick={() => remove.mutate(m.id)}
+              className="h-7 shrink-0 rounded-md px-2.5 text-[13px] font-medium ring-1 ring-line ring-inset hover:bg-raised"
+            >
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
+      {canDelete && (
+        <div className="border-t border-line pt-3">
+          <Button
+            disabled={destroy.isPending}
+            onClick={() => {
+              if (
+                window.confirm(
+                  'Delete this cohort with every submission, report and stored file in it? This cannot be undone.',
+                )
+              )
+                destroy.mutate();
+            }}
+          >
+            {destroy.isPending ? 'Deleting' : 'Delete cohort'}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function CohortPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
+  const [showMembers, setShowMembers] = useState(false);
+  const me = useAuth();
+  const client = useQueryClient();
   const [search, setSearch] = useState('');
   const q = useDeferredValue(search.trim());
   const [run, setRun] = useState('');
@@ -440,6 +555,10 @@ export function CohortPage() {
             <Download size={16} strokeWidth={1.5} />
             Export grades
           </a>
+          <Button aria-expanded={showMembers} onClick={() => setShowMembers((v) => !v)}>
+            <Users size={16} strokeWidth={1.5} />
+            Members
+          </Button>
           <Button variant="primary" onClick={() => setAdding((v) => !v)}>
             <Plus size={16} strokeWidth={1.5} />
             Add students
@@ -448,6 +567,16 @@ export function CohortPage() {
       </header>
 
       {adding && <AddStudents id={id} onDone={() => setAdding(false)} />}
+      {showMembers && (
+        <Members
+          id={id}
+          canDelete={me.data?.role === 'admin'}
+          onDeleted={() => {
+            void client.invalidateQueries({ queryKey: ['cohorts'] });
+            navigate('/cohorts', { replace: true });
+          }}
+        />
+      )}
 
       <div className="grid grid-cols-2 rounded-xl ring-1 ring-line ring-inset md:grid-cols-4">
         {stats.map(([label, value], i) => (
