@@ -14,3 +14,4 @@ export * from './report';
 export * from './cohort';
 export * from './auth';
 export * from './policy';
+export * from './org';

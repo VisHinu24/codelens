@@ -3,8 +3,15 @@
  * entries still name them) but signs them out everywhere and stops them signing in.
  */
 import type { Prisma, PrismaClient } from '@codelens/db';
-import { csvCell } from '@codelens/report';
-import { USER_ROLES } from '@codelens/shared';
+import { csvCell, deleteSubmissions } from '@codelens/report';
+import type { Storage } from '@codelens/server';
+import {
+  ErasureSchema,
+  readOrgSettings,
+  UpdateOrgSettingsSchema,
+  USER_ROLES,
+} from '@codelens/shared';
+import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { currentAuth, currentOrg, policy } from '../auth/policy';
@@ -21,7 +28,7 @@ const InviteSchema = z.strictObject({
 });
 const RoleSchema = z.strictObject({ role: z.enum(USER_ROLES) });
 
-export function orgRouter(deps: { prisma: PrismaClient }) {
+export function orgRouter(deps: { prisma: PrismaClient; storage: Storage }) {
   const { prisma } = deps;
   const router = Router();
 
@@ -242,6 +249,91 @@ export function orgRouter(deps: { prisma: PrismaClient }) {
       .send(
         `${String.fromCharCode(0xfeff)}${lines.map((l) => l.map(csvCell).join(',')).join('\r\n')}\r\n`,
       );
+  });
+  // ---- Settings: retention, privacy notice details, AI use, sign-in domains.
+
+  router.get('/settings', policy('org.manage'), async (_req, res) => {
+    const org = await prisma.organization.findUniqueOrThrow({ where: { id: currentOrg() } });
+    res.json({ name: org.name, ...readOrgSettings(org.settings) });
+  });
+
+  router.patch('/settings', policy('org.manage'), async (req, res) => {
+    const changes = UpdateOrgSettingsSchema.parse(req.body ?? {});
+    const org = await prisma.organization.findUniqueOrThrow({ where: { id: currentOrg() } });
+    const before = readOrgSettings(org.settings);
+    const after = { ...before, ...changes };
+    await prisma.$transaction([
+      prisma.organization.update({ where: { id: org.id }, data: { settings: after } }),
+      audit('org.settings_changed', org.id, {
+        changed: Object.fromEntries(
+          Object.keys(changes).map((k) => [
+            k,
+            { from: before[k as keyof typeof before], to: after[k as keyof typeof after] },
+          ]),
+        ),
+      }),
+    ]);
+    res.json({ name: org.name, ...after });
+  });
+
+  // ---- Deletion and erasure (admins).
+
+  router.delete('/submissions/:id', policy('data.delete'), async (req, res) => {
+    const id = IdSchema.parse(req.params.id);
+    const submission = await prisma.submission.findFirst({
+      where: { id, orgId: currentOrg() },
+      include: { evaluations: { select: { status: true } } },
+    });
+    if (!submission) throw new HttpError(404, 'not_found', 'Submission not found');
+    if (submission.evaluations.some((e) => e.status === 'queued' || e.status === 'running')) {
+      throw new HttpError(409, 'busy', 'Wait for running evaluations to finish');
+    }
+    await audit('submission.deleted', id, { submitterName: submission.submitterName });
+    res.json(await deleteSubmissions(deps, [id]));
+  });
+
+  /**
+   * A student's erasure request: every submission with that student reference goes, their
+   * student account goes, and audit snapshots keep a stable pseudonym instead of the name.
+   */
+  router.post('/erasure', policy('data.delete'), async (req, res) => {
+    const { studentRef } = ErasureSchema.parse(req.body ?? {});
+    const orgId = currentOrg();
+    const subs = await prisma.submission.findMany({
+      where: { orgId, studentRef: { equals: studentRef, mode: 'insensitive' } },
+      select: { id: true, evaluations: { select: { id: true, status: true } } },
+    });
+    if (subs.some((s) => s.evaluations.some((e) => ['queued', 'running'].includes(e.status)))) {
+      throw new HttpError(409, 'busy', 'Wait for running evaluations to finish');
+    }
+    const evaluationIds = subs.flatMap((s) => s.evaluations.map((e) => e.id));
+    const pseudonym = `Student ${createHash('sha256')
+      .update(`${orgId}:${studentRef.toLowerCase()}`)
+      .digest('hex')
+      .slice(0, 8)}`;
+    // Audit entries stay; only their snapshot of the name changes (allowed by the trigger
+    // inside this transaction alone).
+    const pseudonymised = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('codelens.audit_erasure', 'on', true)`;
+      return tx.$executeRaw`
+        UPDATE "AuditLog"
+        SET subject = jsonb_set(coalesce(subject, '{}'::jsonb), '{submitterName}', to_jsonb(${pseudonym}::text))
+        WHERE "orgId" = ${orgId}
+          AND ("evaluationId" = ANY(${evaluationIds}) OR subject->>'evaluationId' = ANY(${evaluationIds}))`;
+    });
+    const removed = await deleteSubmissions(
+      deps,
+      subs.map((s) => s.id),
+    );
+    const accounts = await prisma.user.deleteMany({
+      where: { orgId, role: 'student', email: { equals: studentRef, mode: 'insensitive' } },
+    });
+    await audit('erasure.completed', pseudonym, {
+      ...removed,
+      accounts: accounts.count,
+      auditEntriesPseudonymised: pseudonymised,
+    });
+    res.json({ pseudonym, ...removed, accounts: accounts.count });
   });
   return router;
 }

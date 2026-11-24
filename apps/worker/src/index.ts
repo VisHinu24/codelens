@@ -11,7 +11,7 @@ import { createApiTestStage } from './api-test';
 import { createIngestStage, evaluationWorkDir } from './ingest';
 import { queueEvaluationWebhook } from '@codelens/report';
 import { createPipelineWorker, DEFAULT_WORKER_CONCURRENCY, type StageHandlers } from './pipeline';
-import { createReportsWorker } from './reports';
+import { createReportsWorker, queueImmediatePurge } from './reports';
 import { createRuntimeStage } from './runtime';
 import { createReviewStage } from './review';
 import { createScoringStage } from './scoring';
@@ -81,6 +81,10 @@ const worker = createPipelineWorker({
       await queueEvaluationWebhook({ prisma, reportsQueue }, evaluationId).catch((err) =>
         logger.warn({ err, evaluationId }, 'could not queue the evaluation webhook'),
       );
+      // A retention window of 0 removes the source as soon as the run is done.
+      await queueImmediatePurge({ prisma, reportsQueue }, evaluationId).catch((err) =>
+        logger.warn({ err, evaluationId }, 'could not queue the source purge'),
+      );
     },
   },
   redisUrl: env.REDIS_URL,
@@ -131,6 +135,16 @@ reportsWorker.on('failed', (job, err) =>
   logger.warn({ err, reportsJob: job?.data.kind }, 'reports job attempt failed'),
 );
 reportsWorker.on('error', (err) => logger.error({ err }, 'reports worker error'));
+
+// Source retention: one sweep a day over every org (03:00 server time).
+void reportsQueue
+  .upsertJobScheduler(
+    // The scheduler id is typed as a job name; one daily scheduler named after the job.
+    'retention',
+    { pattern: '0 3 * * *' },
+    { name: 'retention', data: { kind: 'retention' } },
+  )
+  .catch((err) => logger.error({ err }, 'could not schedule the retention sweep'));
 
 // Crash safety: remove sandboxes a previous (crashed) worker left behind, now and every 5 minutes.
 const reap = () =>

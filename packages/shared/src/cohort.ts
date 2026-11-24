@@ -171,5 +171,10 @@ export const ReportsJobSchema = z.discriminatedUnion('kind', [
     deliveryId: z.string().regex(EVALUATION_ID),
     orgId: z.string().regex(ORG_ID),
   }),
+  z.object({
+    /** Without an evaluation: the daily sweep over every org. With one: purge it now (window 0). */
+    kind: z.literal('retention'),
+    evaluationId: z.string().regex(EVALUATION_ID).optional(),
+  }),
 ]);
 export type ReportsJob = z.infer<typeof ReportsJobSchema>;

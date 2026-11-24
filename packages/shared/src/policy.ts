@@ -9,6 +9,10 @@ export const POLICY = {
   /** List, open and start evaluations; re-run and set .env values. */
   'evaluation.read': ['admin', 'evaluator'],
   'evaluation.create': ['admin', 'evaluator'],
+  /** Delete an evaluation the user can see. */
+  'evaluation.delete': ['admin', 'evaluator'],
+  /** Delete submissions and cohorts; erasure requests. */
+  'data.delete': ['admin'],
   /** Full report, evidence and traces. */
   'report.read': ['admin', 'evaluator'],
   /** PDF and CSV. */

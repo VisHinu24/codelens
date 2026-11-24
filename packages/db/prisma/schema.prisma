@@ -258,41 +258,43 @@ model Submission {
 
 /// One per run; re-runs create new rows.
 model Evaluation {
-  id            String           @id @default(cuid())
-  submissionId  String
-  submission    Submission       @relation(fields: [submissionId], references: [id], onDelete: Cascade)
-  status        EvaluationStatus @default(queued)
+  id             String           @id @default(cuid())
+  submissionId   String
+  submission     Submission       @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  status         EvaluationStatus @default(queued)
   /// Current StageName from @codelens/shared.
-  stage         String?
+  stage          String?
   /// StageStatusMap from @codelens/shared: per-stage completed / skipped / failed.
-  stageStatuses Json             @default("{}")
-  runResult     RunResult?
+  stageStatuses  Json             @default("{}")
+  runResult      RunResult?
   /// Root-cause category when runResult = failed.
-  failureReason String?
-  manifestKey   String?
+  failureReason  String?
+  manifestKey    String?
   /// Set on a re-run with new env values: stages 1â€“3 were reused from this evaluation.
-  rerunOfId     String?
-  startedAt     DateTime?
-  finishedAt    DateTime?
-  createdAt     DateTime         @default(now())
-  findings      Finding[]
-  endpoints     Endpoint[]
-  features      Feature[]
-  scores        Score[]
-  vivaQuestions VivaQuestion[]
-  vivaSessions  VivaSession[]
+  rerunOfId      String?
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  createdAt      DateTime         @default(now())
+  findings       Finding[]
+  endpoints      Endpoint[]
+  features       Feature[]
+  scores         Score[]
+  vivaQuestions  VivaQuestion[]
+  vivaSessions   VivaSession[]
   /// Rubric chosen for this evaluation; null means the cohort's, else the org default, else CodeLens's.
-  rubricId      String?
-  rubric        Rubric?          @relation(fields: [rubricId], references: [id], onDelete: SetNull)
+  rubricId       String?
+  rubric         Rubric?          @relation(fields: [rubricId], references: [id], onDelete: SetNull)
   /// Weighted total (0-100) and band, kept in step with the Score rows (M9).
-  scoreTotal    Float?
-  scoreBand     String?
+  scoreTotal     Float?
+  scoreBand      String?
   /// Rubric snapshot, deterministic share, excluded categories and red flags of the last scoring.
-  scoreSummary  Json?
-  scoredAt      DateTime?
-  auditLogs     AuditLog[]
-  shares        ReportShare[]
-  exports       ReportExport[]
+  scoreSummary   Json?
+  scoredAt       DateTime?
+  /// When source and source-derived artefacts were removed (retention window or 0).
+  sourcePurgedAt DateTime?
+  auditLogs      AuditLog[]
+  shares         ReportShare[]
+  exports        ReportExport[]
 
   @@index([submissionId])
   @@index([submissionId, createdAt])

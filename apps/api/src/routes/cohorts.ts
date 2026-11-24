@@ -18,6 +18,7 @@ import {
   type EvaluationQueue,
   type Logger,
   type ReportsQueue,
+  type Storage,
 } from '@codelens/server';
 import {
   BulkSubmissionRowSchema,
@@ -40,6 +41,7 @@ import { HttpError } from '../errors';
 import { currentAuth, currentOrg, policy } from '../auth/policy';
 import { cohortScope } from '../auth/scope';
 import { audit } from '../audit';
+import { deleteSubmissions } from '@codelens/report';
 import { customRubric } from '../rubrics';
 
 export type CohortRouteDeps = {
@@ -48,6 +50,7 @@ export type CohortRouteDeps = {
   logger: Logger;
   orgId: string;
   reportsQueue?: ReportsQueue;
+  storage: Storage;
 };
 
 const safeFileName = (name: string) =>
@@ -177,6 +180,30 @@ export function cohortsRouter(deps: CohortRouteDeps) {
     res.json({ ...(await summaryOf(cohort, orgDefault)), rescore: rescoreView(rescore) });
   });
 
+  /** Deletes the cohort with every submission in it and their stored files. Admins only. */
+  router.delete('/:id', policy('data.delete'), async (req, res) => {
+    const { id } = CohortIdParamsSchema.parse(req.params);
+    const cohort = await findCohort(id);
+    const busy = await prisma.evaluation.count({
+      where: { submission: { cohortId: id }, status: { in: ['queued', 'running'] } },
+    });
+    if (busy) throw new HttpError(409, 'busy', 'Wait for running evaluations to finish');
+    const submissions = await prisma.submission.findMany({
+      where: { cohortId: id },
+      select: { id: true },
+    });
+    await audit(prisma, {
+      action: 'cohort.deleted',
+      target: id,
+      before: { name: cohort.name, submissions: submissions.length },
+    });
+    const result = await deleteSubmissions(
+      { prisma, storage: deps.storage },
+      submissions.map((s) => s.id),
+    );
+    await prisma.cohort.delete({ where: { id } });
+    res.json(result);
+  });
   router.patch('/:id', policy('cohort.manage'), async (req, res) => {
     const { id } = CohortIdParamsSchema.parse(req.params);
     const body = UpdateCohortSchema.parse(req.body ?? {});

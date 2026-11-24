@@ -6,6 +6,8 @@
 import type { PrismaClient } from '@codelens/db';
 import {
   buildReport,
+  purgeSource,
+  retentionSweep,
   loadCohortRows,
   parseWebhookUrl,
   publicOnlyLookup,
@@ -22,7 +24,13 @@ import {
   type SecretBox,
   type Storage,
 } from '@codelens/server';
-import { artefactKeys, REPORTS_QUEUE, ReportsJobSchema, type ReportsJob } from '@codelens/shared';
+import {
+  artefactKeys,
+  readOrgSettings,
+  REPORTS_QUEUE,
+  ReportsJobSchema,
+  type ReportsJob,
+} from '@codelens/shared';
 import { UnrecoverableError, Worker, type Job } from 'bullmq';
 import { request as httpsRequest } from 'node:https';
 import { dirname, join } from 'node:path';
@@ -280,7 +288,50 @@ export async function processReportsJob(deps: ReportsDeps, job: Job<ReportsJob>)
   const finalAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
   if (data.kind === 'pdf') return processPdf(deps, data, finalAttempt);
   if (data.kind === 'cohort_rescore') return processRescore(deps, data);
+  if (data.kind === 'retention') return processRetention(deps, data.evaluationId);
   return processWebhook(deps, data, finalAttempt);
+}
+
+async function processRetention(deps: ReportsDeps, evaluationId?: string) {
+  if (!evaluationId) {
+    const counts = await retentionSweep(deps);
+    deps.logger.info({ counts }, 'retention sweep done');
+    return;
+  }
+  const result = await purgeSource(deps, evaluationId);
+  if (!result) return;
+  const row = await deps.prisma.evaluation.findUnique({
+    where: { id: evaluationId },
+    select: { submission: { select: { orgId: true } } },
+  });
+  if (row) {
+    await deps.prisma.auditLog.create({
+      data: {
+        orgId: row.submission.orgId,
+        evaluationId,
+        action: 'retention.purged',
+        after: { ...result, retentionDays: 0 },
+      },
+    });
+  }
+}
+
+/** After a run: with a retention window of 0, the source goes now rather than at the sweep. */
+export async function queueImmediatePurge(
+  deps: { prisma: ReportsDeps['prisma']; reportsQueue?: ReportsDeps['reportsQueue'] },
+  evaluationId: string,
+) {
+  if (!deps.reportsQueue) return;
+  const row = await deps.prisma.evaluation.findUnique({
+    where: { id: evaluationId },
+    select: { submission: { select: { org: { select: { settings: true } } } } },
+  });
+  if (!row || readOrgSettings(row.submission.org.settings).sourceRetentionDays !== 0) return;
+  await deps.reportsQueue.add(
+    'retention',
+    { kind: 'retention', evaluationId },
+    { jobId: `retention-${evaluationId}` },
+  );
 }
 
 export function createReportsWorker(opts: { deps: ReportsDeps; redisUrl: string; prefix: string }) {

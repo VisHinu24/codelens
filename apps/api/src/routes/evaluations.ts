@@ -40,6 +40,7 @@ import { HttpError } from '../errors';
 import { currentAuth, currentOrg, policy, withAuth } from '../auth/policy';
 import { cohortScope, evaluationScope, submissionScope } from '../auth/scope';
 import { audit } from '../audit';
+import { deleteEvaluations, deleteSubmissions } from '@codelens/report';
 import { customRubric } from '../rubrics';
 
 export type EvaluationRouteDeps = {
@@ -412,6 +413,26 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
     res.status(202).json({ id, status: 'queued', resumeFrom: stage });
   });
 
+  /** Deletes the evaluation and its stored files; the submission goes with its last one. */
+  router.delete('/:id', policy('evaluation.delete'), async (req, res) => {
+    const { id } = EvaluationIdParamsSchema.parse(req.params);
+    const evaluation = await findEvaluation(id);
+    if (evaluation.status === 'queued' || evaluation.status === 'running') {
+      throw new HttpError(409, 'busy', 'Wait for the evaluation to finish before deleting it');
+    }
+    await audit(prisma, {
+      action: 'evaluation.deleted',
+      evaluationId: id,
+      subject: { evaluationId: id, submitterName: evaluation.submission.submitterName },
+    });
+    const others = await prisma.evaluation.count({
+      where: { submissionId: evaluation.submissionId, id: { not: id } },
+    });
+    const result = others
+      ? await deleteEvaluations({ prisma, storage }, [id])
+      : await deleteSubmissions({ prisma, storage }, [evaluation.submissionId]);
+    res.json(result);
+  });
   /**
    * Supplies (or replaces) real .env values and re-runs only runtime and API testing: a new
    * evaluation reuses this one's ingest, static analysis and install results.
@@ -422,6 +443,13 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
     const evaluation = await findEvaluation(id);
     if (evaluation.status === 'queued' || evaluation.status === 'running') {
       throw new HttpError(409, 'busy', 'Wait for the evaluation to finish before re-running it');
+    }
+    if (evaluation.sourcePurgedAt) {
+      throw new HttpError(
+        409,
+        'source_removed',
+        'The source was removed under the retention setting; submit the project again',
+      );
     }
     const statuses = StageStatusMapSchema.parse(evaluation.stageStatuses);
     if (!canRerunWithEnv(statuses)) {
