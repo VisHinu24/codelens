@@ -47,6 +47,7 @@ export async function findSession(
   if (
     !session ||
     session.revokedAt ||
+    session.user.removedAt ||
     session.expiresAt.getTime() <= now ||
     session.lastSeenAt.getTime() <= now - SESSION_IDLE_MS
   ) {

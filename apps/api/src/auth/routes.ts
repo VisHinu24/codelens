@@ -134,6 +134,7 @@ export function authRouter(deps: { prisma: PrismaClient; logger: Logger; auth: A
   if (auth.devLogin) {
     router.get('/dev-users', async (_req, res) => {
       const users = await prisma.user.findMany({
+        where: { removedAt: null },
         select: { email: true, name: true, role: true, org: { select: { name: true } } },
         orderBy: [{ role: 'asc' }, { email: 'asc' }],
         take: 50,
@@ -144,7 +145,7 @@ export function authRouter(deps: { prisma: PrismaClient; logger: Logger; auth: A
     router.post('/dev-login', async (req, res) => {
       const { email } = DevLoginSchema.parse(req.body);
       const user = await prisma.user.findFirst({
-        where: { email: { equals: email, mode: 'insensitive' } },
+        where: { email: { equals: email, mode: 'insensitive' }, removedAt: null },
       });
       if (!user) throw new HttpError(404, 'not_found', 'No user with that email');
       await startSession(req, res, user, 'dev');

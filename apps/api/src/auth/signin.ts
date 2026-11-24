@@ -19,22 +19,6 @@ export async function resolveGoogleUser(
   claims: GoogleClaims,
   now = new Date(),
 ): Promise<SignInResult> {
-  const known = await prisma.user.findUnique({ where: { googleSub: claims.sub } });
-  if (known) return { ok: true, user: known, joined: null };
-
-  const byEmail = await prisma.user.findFirst({
-    where: { email: { equals: claims.email, mode: 'insensitive' } },
-  });
-  if (byEmail) {
-    // Another Google account already owns this user: never move it silently.
-    if (byEmail.googleSub) return { ok: false, reason: 'account_conflict' };
-    const user = await prisma.user.update({
-      where: { id: byEmail.id },
-      data: { googleSub: claims.sub, name: byEmail.name ?? claims.name },
-    });
-    return { ok: true, user, joined: null };
-  }
-
   const invite = await prisma.invite.findFirst({
     where: {
       email: { equals: claims.email, mode: 'insensitive' },
@@ -44,6 +28,37 @@ export async function resolveGoogleUser(
     },
     orderBy: { createdAt: 'desc' },
   });
+
+  const known =
+    (await prisma.user.findUnique({ where: { googleSub: claims.sub } })) ??
+    (await prisma.user.findFirst({
+      where: { email: { equals: claims.email, mode: 'insensitive' } },
+    }));
+  if (known) {
+    // Another Google account already owns this user: never move it silently.
+    if (known.googleSub && known.googleSub !== claims.sub) {
+      return { ok: false, reason: 'account_conflict' };
+    }
+    // A removed user comes back only through a new invite, with the invite's org and role.
+    if (known.removedAt && !invite) return { ok: false, reason: 'not_invited' };
+    const [user] = await prisma.$transaction([
+      prisma.user.update({
+        where: { id: known.id },
+        data: {
+          googleSub: claims.sub,
+          name: known.name ?? claims.name,
+          ...(known.removedAt && invite
+            ? { removedAt: null, orgId: invite.orgId, role: invite.role }
+            : {}),
+        },
+      }),
+      ...(known.removedAt && invite
+        ? [prisma.invite.update({ where: { id: invite.id }, data: { acceptedAt: now } })]
+        : []),
+    ]);
+    return { ok: true, user, joined: known.removedAt ? 'invite' : null };
+  }
+
   if (invite) {
     const [user] = await prisma.$transaction([
       prisma.user.create({

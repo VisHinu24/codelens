@@ -1,6 +1,8 @@
 import { Link, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { AppShell } from './app/AppShell';
 import { SignInPage } from './auth/SignInPage';
+import { useAuth } from './auth/useAuth';
+import { MyReportPage, MyReportsPage } from './student/MyReports';
 import { CohortPage } from './cohorts/CohortPage';
 import { CohortsPage } from './cohorts/CohortsPage';
 import { IntegrationsPage } from './cohorts/IntegrationsPage';
@@ -52,6 +54,12 @@ function StudentVivaRoute() {
   );
 }
 
+/** Students start at their reports; staff at the evaluations list. */
+function HomeRedirect() {
+  const me = useAuth();
+  return <Navigate to={me.data?.role === 'student' ? '/my-reports' : '/evaluations'} replace />;
+}
+
 function NotFound() {
   return (
     <div className="mx-auto grid max-w-xl gap-4 py-16">
@@ -74,7 +82,9 @@ export function App() {
       <Route path="/shared/:token" element={<SharedReportPage />} />
       <Route path="/sign-in" element={<SignInPage />} />
       <Route element={<AppShell />}>
-        <Route index element={<Navigate to="/evaluations" replace />} />
+        <Route index element={<HomeRedirect />} />
+        <Route path="/my-reports" element={<MyReportsPage />} />
+        <Route path="/my-reports/:id" element={<MyReportPage />} />
         <Route path="/evaluations" element={<EvaluationsPage />} />
         <Route path="/evaluations/new" element={<NewEvaluationPage />} />
         <Route path="/evaluations/:id" element={<EvaluationPage />} />

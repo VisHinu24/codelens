@@ -18,6 +18,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { HttpError } from '../errors';
 import { currentOrg, policy } from '../auth/policy';
+import { evaluationScope } from '../auth/scope';
 
 export type ReportRouteDeps = {
   prisma: PrismaClient;
@@ -67,16 +68,16 @@ export function reportsRouter(deps: ReportRouteDeps) {
   const router = Router();
 
   async function requireEvaluation(id: string) {
-    const row = await prisma.evaluation.findUnique({
-      where: { id },
+    const row = await prisma.evaluation.findFirst({
+      where: evaluationScope(id),
       select: { submission: { select: { orgId: true, submitterName: true } } },
     });
-    if (!row || row.submission.orgId !== currentOrg())
-      throw new HttpError(404, 'not_found', 'Evaluation not found');
+    if (!row) throw new HttpError(404, 'not_found', 'Evaluation not found');
     return row.submission;
   }
 
   async function evaluatorReport(id: string) {
+    await requireEvaluation(id);
     const report = await buildReport({ ...deps, orgId: currentOrg() }, id, 'evaluator');
     if (!report) throw new HttpError(404, 'not_found', 'Evaluation not found');
     return report;

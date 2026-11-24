@@ -35,8 +35,10 @@ import {
   type CohortSummary,
 } from '@codelens/shared';
 import { Router } from 'express';
+import { z } from 'zod';
 import { HttpError } from '../errors';
-import { currentOrg, policy } from '../auth/policy';
+import { currentAuth, currentOrg, policy } from '../auth/policy';
+import { cohortScope } from '../auth/scope';
 import { customRubric } from '../rubrics';
 
 export type CohortRouteDeps = {
@@ -59,7 +61,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
 
   async function findCohort(id: string) {
     const cohort = await prisma.cohort.findFirst({
-      where: { id, orgId: currentOrg() },
+      where: { id, ...cohortScope() },
       include: { rubric: true },
     });
     if (!cohort) throw new HttpError(404, 'not_found', 'Cohort not found');
@@ -140,7 +142,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
   router.get('/', policy('cohort.read'), async (_req, res) => {
     const [cohorts, orgDefault] = await Promise.all([
       prisma.cohort.findMany({
-        where: { orgId: currentOrg() },
+        where: cohortScope(),
         include: { rubric: true },
         orderBy: { createdAt: 'desc' },
       }),
@@ -156,6 +158,8 @@ export function cohortsRouter(deps: CohortRouteDeps) {
         orgId: currentOrg(),
         name: body.name,
         deadline: body.deadline ? new Date(body.deadline) : null,
+        // Whoever creates a cohort belongs to it, so an evaluator can see what they made.
+        members: { create: { userId: currentAuth().userId } },
       },
       include: { rubric: true },
     });
@@ -243,6 +247,7 @@ export function cohortsRouter(deps: CohortRouteDeps) {
           source: 'url',
           orgId: currentOrg(),
           cohortId: id,
+          createdById: currentAuth().userId,
           evaluations: { create: { status: 'queued', stage: 'ingest' } },
         },
         include: { evaluations: true },
@@ -270,6 +275,71 @@ export function cohortsRouter(deps: CohortRouteDeps) {
     });
   });
 
+  // ---- Members: evaluators see the cohorts they belong to.
+
+  const MemberSchema = z.strictObject({ email: z.email().max(320) });
+
+  router.get('/:id/members', policy('cohort.read'), async (req, res) => {
+    const { id } = CohortIdParamsSchema.parse(req.params);
+    await findCohort(id);
+    const members = await prisma.cohortMember.findMany({
+      where: { cohortId: id },
+      include: { user: { select: { id: true, email: true, name: true, role: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    res.json({ items: members.map((m) => m.user) });
+  });
+
+  router.post('/:id/members', policy('cohort.manage'), async (req, res) => {
+    const { id } = CohortIdParamsSchema.parse(req.params);
+    const { email } = MemberSchema.parse(req.body ?? {});
+    await findCohort(id);
+    const user = await prisma.user.findFirst({
+      where: {
+        orgId: currentOrg(),
+        email: { equals: email, mode: 'insensitive' },
+        role: { in: ['admin', 'evaluator'] },
+      },
+    });
+    if (!user) {
+      throw new HttpError(404, 'not_found', 'No admin or evaluator with that email in this org');
+    }
+    await prisma.$transaction([
+      prisma.cohortMember.upsert({
+        where: { cohortId_userId: { cohortId: id, userId: user.id } },
+        update: {},
+        create: { cohortId: id, userId: user.id },
+      }),
+      prisma.auditLog.create({
+        data: {
+          orgId: currentOrg(),
+          actorId: currentAuth().userId,
+          action: 'cohort.member_added',
+          target: id,
+          after: { userId: user.id, email: user.email },
+        },
+      }),
+    ]);
+    res.status(201).json({ id: user.id, email: user.email, name: user.name, role: user.role });
+  });
+
+  router.delete('/:id/members/:userId', policy('cohort.manage'), async (req, res) => {
+    const { id } = CohortIdParamsSchema.parse({ id: req.params.id });
+    const userId = z.string().min(1).max(64).parse(req.params.userId);
+    await findCohort(id);
+    const { count } = await prisma.cohortMember.deleteMany({ where: { cohortId: id, userId } });
+    if (!count) throw new HttpError(404, 'not_found', 'Not a member of this cohort');
+    await prisma.auditLog.create({
+      data: {
+        orgId: currentOrg(),
+        actorId: currentAuth().userId,
+        action: 'cohort.member_removed',
+        target: id,
+        after: { userId },
+      },
+    });
+    res.status(204).end();
+  });
   router.put('/:id/rubric', policy('cohort.manage'), async (req, res) => {
     const { id } = CohortIdParamsSchema.parse(req.params);
     const body = UpdateRubricSchema.parse(req.body ?? {});

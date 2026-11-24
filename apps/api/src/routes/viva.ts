@@ -23,6 +23,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { HttpError } from '../errors';
 import { currentOrg, policy } from '../auth/policy';
+import { evaluationScope } from '../auth/scope';
 
 export type VivaRouteDeps = {
   prisma: PrismaClient;
@@ -72,12 +73,11 @@ export function vivaRouters(deps: VivaRouteDeps) {
   const { prisma } = deps;
 
   async function findEvaluation(id: string) {
-    const evaluation = await prisma.evaluation.findUnique({
-      where: { id },
+    const evaluation = await prisma.evaluation.findFirst({
+      where: evaluationScope(id),
       include: { submission: true },
     });
-    if (!evaluation || evaluation.submission.orgId !== currentOrg())
-      throw new HttpError(404, 'not_found', 'Evaluation not found');
+    if (!evaluation) throw new HttpError(404, 'not_found', 'Evaluation not found');
     return evaluation;
   }
 

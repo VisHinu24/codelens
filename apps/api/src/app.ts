@@ -15,6 +15,8 @@ import { scoresRouter } from './routes/scores';
 import { vivaRouters, type VivaRouteDeps } from './routes/viva';
 import { remoteRouter, type RemoteConfig } from './routes/remote';
 import { webhooksRouter } from './routes/webhooks';
+import { meRouter } from './routes/me';
+import { orgRouter } from './routes/org';
 
 export type AppDeps = EvaluationRouteDeps &
   Pick<VivaRouteDeps, 'vivaQueue'> & {
@@ -96,6 +98,8 @@ export function createApp(deps: AppDeps) {
   app.use('/evaluations', reportsRouter(deps));
   app.use('/cohorts', cohortsRouter(deps));
   app.use('/webhooks', webhooksRouter(deps));
+  app.use('/org', orgRouter(deps));
+  app.use('/me', meRouter(deps));
   if (deps.remote)
     app.use('/dev/remote-evaluations', remoteRouter({ ...deps, remote: deps.remote }));
 

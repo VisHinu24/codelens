@@ -74,7 +74,15 @@ function routes() {
 }
 
 const PUBLIC_APP_ROUTES = ['/health'];
-const PREFIXES = ['', '/evaluations', '/cohorts', '/webhooks', '/dev/remote-evaluations'];
+const PREFIXES = [
+  '',
+  '/evaluations',
+  '/cohorts',
+  '/webhooks',
+  '/org',
+  '/me',
+  '/dev/remote-evaluations',
+];
 const fill = (path: string) =>
   path.replace(/:(\w+)/g, (_m, name: string) =>
     name === 'category' ? 'security' : name === 'index' ? '0' : 'cm0000000000000000000000aa',

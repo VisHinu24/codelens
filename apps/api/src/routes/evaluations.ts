@@ -38,6 +38,7 @@ import { canRerunWithEnv, createEnvRerun, ENV_RERUN_FROM } from '../env-rerun';
 import type { z } from 'zod';
 import { HttpError } from '../errors';
 import { currentAuth, currentOrg, policy, withAuth } from '../auth/policy';
+import { cohortScope, evaluationScope, submissionScope } from '../auth/scope';
 import { customRubric } from '../rubrics';
 
 export type EvaluationRouteDeps = {
@@ -174,7 +175,8 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
 
   async function assertCohort(cohortId: string | undefined) {
     if (!cohortId) return;
-    const cohort = await prisma.cohort.findFirst({ where: { id: cohortId, orgId: currentOrg() } });
+    // Evaluators can only submit into cohorts they belong to.
+    const cohort = await prisma.cohort.findFirst({ where: { id: cohortId, ...cohortScope() } });
     if (!cohort) throw new HttpError(400, 'unknown_cohort', 'Cohort not found');
   }
 
@@ -235,6 +237,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
       data: {
         ...submission,
         orgId: currentOrg(),
+        createdById: currentAuth().userId,
         evaluations: {
           create: {
             status: 'queued',
@@ -245,6 +248,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
                   auditLogs: {
                     create: {
                       orgId: currentOrg(),
+                      actorId: currentAuth().userId,
                       action: 'score.rubric_set_at_submission',
                       target: 'rubric',
                       after: {
@@ -349,7 +353,8 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
     const rows = await prisma.evaluation.findMany({
       where: {
         ...(status ? { status } : {}),
-        submission: { orgId: currentOrg(), ...(cohortId ? { cohortId } : {}), ...search },
+        // Search has its own OR, so the visibility filter is combined with AND.
+        submission: { AND: [submissionScope(), cohortId ? { cohortId } : {}, search] },
       },
       include: { submission: true },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -365,13 +370,11 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
   });
 
   async function findEvaluation(id: string) {
-    const evaluation = await prisma.evaluation.findUnique({
-      where: { id },
+    const evaluation = await prisma.evaluation.findFirst({
+      where: evaluationScope(id),
       include: { submission: true },
     });
-    if (!evaluation || evaluation.submission.orgId !== currentOrg()) {
-      throw new HttpError(404, 'not_found', 'Evaluation not found');
-    }
+    if (!evaluation) throw new HttpError(404, 'not_found', 'Evaluation not found');
     return evaluation;
   }
 

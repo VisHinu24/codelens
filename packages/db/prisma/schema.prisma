@@ -133,11 +133,14 @@ model User {
   scoreOverrides Score[]
   vivaOverrides  VivaQuestion[]
   auditLogs      AuditLog[]
+  /// Set when an admin removes the user: they can't sign in, and audit entries keep their name.
+  removedAt      DateTime?
   /// Google's subject id: the identity after the first sign-in. A changed email doesn't move it.
   googleSub      String?        @unique
   sessions       Session[]
   invitesSent    Invite[]       @relation("InvitesSent")
   cohorts        CohortMember[]
+  submissions    Submission[]   @relation("SubmissionsCreated")
 
   @@index([orgId])
 }
@@ -242,6 +245,9 @@ model Submission {
   envSealed     String?
   /// Names of those keys only, for the report.
   envKeys       String[]         @default([])
+  /// Who submitted it; evaluators see one-off submissions they created.
+  createdById   String?
+  createdBy     User?            @relation("SubmissionsCreated", fields: [createdById], references: [id], onDelete: SetNull)
   createdAt     DateTime         @default(now())
   evaluations   Evaluation[]
 

@@ -1,6 +1,6 @@
 import type { UserRoleName } from '@codelens/shared';
 import { useQueryClient } from '@tanstack/react-query';
-import { List, LogOut, Menu, Moon, Plug, Plus, Sun, Users, X } from 'lucide-react';
+import { FileText, List, LogOut, Menu, Moon, Plug, Plus, Sun, Users, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { api } from '../api';
@@ -15,6 +15,13 @@ function initialTheme(): Theme {
 
 const STAFF: UserRoleName[] = ['admin', 'evaluator'];
 const NAV = [
+  {
+    to: '/my-reports',
+    label: 'My reports',
+    icon: FileText,
+    end: false,
+    roles: ['student'] as UserRoleName[],
+  },
   { to: '/evaluations/new', label: 'New evaluation', icon: Plus, end: true, roles: STAFF },
   { to: '/evaluations', label: 'Evaluations', icon: List, end: false, roles: STAFF },
   { to: '/cohorts', label: 'Cohorts', icon: Users, end: false, roles: STAFF },
@@ -88,7 +95,9 @@ export function AppShell() {
           {open ? <X size={16} strokeWidth={1.5} /> : <Menu size={16} strokeWidth={1.5} />}
         </button>
         <div className={`${open ? 'flex' : 'hidden'} basis-full flex-col pb-2 md:flex md:flex-1`}>
-          <div className="mt-5 mb-2 px-2 text-xs text-side-fg-2">Evaluate</div>
+          <div className="mt-5 mb-2 px-2 text-xs text-side-fg-2">
+            {user.role === 'student' ? 'Your work' : 'Evaluate'}
+          </div>
           <nav className="grid gap-0.5">
             {NAV.filter((n) => n.roles.includes(user.role)).map(
               ({ to, label, icon: Icon, end }) => (

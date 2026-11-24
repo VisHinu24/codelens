@@ -25,6 +25,7 @@ import {
 import { Router } from 'express';
 import { HttpError } from '../errors';
 import { currentOrg, policy } from '../auth/policy';
+import { evaluationScope } from '../auth/scope';
 import { customRubric } from '../rubrics';
 
 export type ScoreRouteDeps = { prisma: PrismaClient; logger: Logger; orgId: string };
@@ -43,12 +44,11 @@ export function scoresRouter(deps: ScoreRouteDeps) {
   const router = Router();
 
   async function findEvaluation(id: string) {
-    const evaluation = await prisma.evaluation.findUnique({
-      where: { id },
+    const evaluation = await prisma.evaluation.findFirst({
+      where: evaluationScope(id),
       include: { submission: { select: { orgId: true } } },
     });
-    if (!evaluation || evaluation.submission.orgId !== currentOrg())
-      throw new HttpError(404, 'not_found', 'Evaluation not found');
+    if (!evaluation) throw new HttpError(404, 'not_found', 'Evaluation not found');
     return evaluation;
   }
 
