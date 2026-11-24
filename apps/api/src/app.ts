@@ -9,12 +9,15 @@ import { cohortsRouter } from './routes/cohorts';
 import { reportsRouter, sharedRouter } from './routes/reports';
 import { scoresRouter } from './routes/scores';
 import { vivaRouters, type VivaRouteDeps } from './routes/viva';
+import { remoteRouter, type RemoteConfig } from './routes/remote';
 import { webhooksRouter } from './routes/webhooks';
 
 export type AppDeps = EvaluationRouteDeps &
   Pick<VivaRouteDeps, 'vivaQueue'> & {
     /** PDFs, cohort re-scores and webhooks; those routes answer 503 without it. */
     reportsQueue?: ReportsQueue;
+    /** Development only: evaluate on GitHub Actions and import the result. Off when unset. */
+    remote?: RemoteConfig;
     /** Caps requests that start work (new evaluations, re-runs) per client IP; off when unset. */
     writeLimitPerMinute?: number;
   };
@@ -64,7 +67,7 @@ export function createApp(deps: AppDeps) {
     );
     // Student viva pages save answers every few seconds; this only stops floods.
     app.use('/viva', rateLimit({ max: 120, windowMs: 60_000 }));
-    app.use(['/cohorts', '/webhooks'], (req, res, next) =>
+    app.use(['/cohorts', '/webhooks', '/dev'], (req, res, next) =>
       req.method === 'GET' ? next() : limit(req, res, next),
     );
     // Links are guessable only by brute force; this makes that pointless.
@@ -79,6 +82,8 @@ export function createApp(deps: AppDeps) {
   app.use('/cohorts', cohortsRouter(deps));
   app.use('/webhooks', webhooksRouter(deps));
   app.use('/shared', sharedRouter(deps));
+  if (deps.remote)
+    app.use('/dev/remote-evaluations', remoteRouter({ ...deps, remote: deps.remote }));
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'not_found', message: 'Route not found' });

@@ -1,4 +1,5 @@
 export * from './build';
+export * from './bundle';
 export * from './cohort';
 export * from './evidence';
 export * from './mask';

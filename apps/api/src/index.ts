@@ -11,6 +11,15 @@ const env = parseEnv(
     API_HOST: z.string().min(1).default('127.0.0.1'),
     /** New evaluations and re-runs per client IP per minute (each can use a sandbox for 30 min). */
     API_WRITE_LIMIT_PER_MIN: z.coerce.number().int().positive().default(20),
+    /** Development only: run evaluations on GitHub Actions (gVisor). See .env.example. */
+    GITHUB_TOKEN: z.string().optional(),
+    GITHUB_REPO: z
+      .string()
+      .regex(/^[\w.-]+\/[\w.-]+$/, 'owner/name')
+      .optional()
+      .or(z.literal('')),
+    GITHUB_WORKFLOW: z.string().min(1).default('bench-e2e.yml'),
+    GITHUB_REF: z.string().min(1).default('main'),
   }),
   process.env,
 );
@@ -29,7 +38,24 @@ const app = createApp({
   secrets,
   orgId: env.DEFAULT_ORG_ID,
   writeLimitPerMinute: env.API_WRITE_LIMIT_PER_MIN,
+  // Never in production: it imports results from outside this install.
+  ...(process.env.NODE_ENV !== 'production' && env.GITHUB_TOKEN && env.GITHUB_REPO
+    ? {
+        remote: {
+          token: env.GITHUB_TOKEN,
+          repo: env.GITHUB_REPO,
+          workflow: env.GITHUB_WORKFLOW,
+          ref: env.GITHUB_REF,
+        },
+      }
+    : {}),
 });
+if (process.env.NODE_ENV !== 'production' && env.GITHUB_TOKEN && env.GITHUB_REPO) {
+  logger.info(
+    { repo: env.GITHUB_REPO },
+    'remote evaluations on GitHub Actions are on (development)',
+  );
+}
 
 const server = app.listen(env.API_PORT, env.API_HOST, () => {
   logger.info(

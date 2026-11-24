@@ -15,6 +15,7 @@ import {
   weightTotal,
   type Weights,
 } from './form';
+import { RemoteEvaluations } from './RemoteEvaluations';
 
 const CATEGORY_LABEL: Record<ScoreCategory, string> = {
   runnability: 'Runnability and setup',
@@ -351,6 +352,9 @@ export function NewEvaluationPage() {
           </div>
         </details>
       </form>
+
+      {/* Removed from production builds. */}
+      {import.meta.env.DEV && !file && <RemoteEvaluations repoUrl={repoUrl} />}
     </div>
   );
 }

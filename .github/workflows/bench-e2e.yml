@@ -1,20 +1,36 @@
-# Phase 14 end-to-end benchmark on a GitHub-hosted runner with gVisor.
-# Submits benchmark repos by URL only through the real API and worker, checks the reports,
-# and saves the database and stored files so evaluators can read the reports locally
-# (npm run bench:restore). Start it by pushing to a bench/* branch:
-#   git push origin HEAD:bench/phase-14
+# End-to-end evaluation on a GitHub-hosted runner with gVisor, through the real API and worker.
+#
+# Benchmark: Actions tab → Run workflow (or push to a bench/* branch). Submits benchmark repos by
+# URL only, checks the reports, and saves the database and stored files so evaluators can read
+# the reports locally (npm run bench:restore).
+#
+# Remote evaluation: started by the local dev API (New evaluation → "Run on GitHub Actions") with
+# repo_url and request_id. Evaluates that one repo and uploads it as a bundle (remote-<request_id>)
+# that the dev API adds to the local install.
+#
 # Optional: repository variables BENCH_LIMIT (supported repos, default 2) and BENCH_UNSUPPORTED
-# (default 0), and secret
-# BENCH_GROQ_API_KEY (turns on the AI stages; Groq's free tier covers only a few repos a day).
+# (default 0), and secret BENCH_GROQ_API_KEY (turns on the AI stages; Groq's free tier covers
+# only a few repos a day).
 name: Benchmark end to end
+run-name: ${{ inputs.request_id && format('Remote evaluation {0} {1}', inputs.request_id, inputs.repo_url) || '' }}
 
 on:
   push:
     branches: ['bench/**']
   workflow_dispatch:
+    inputs:
+      repo_url:
+        description: Evaluate only this repository (remote evaluation)
+        required: false
+        default: ''
+      request_id:
+        description: Set by the dev API to find the run and its results
+        required: false
+        default: ''
 
 concurrency:
-  group: bench-e2e
+  # Remote evaluations each get their own group, so a new one never cancels a waiting one.
+  group: ${{ inputs.request_id && format('remote-{0}', inputs.request_id) || 'bench-e2e' }}
   cancel-in-progress: false
 
 permissions:
@@ -33,7 +49,19 @@ jobs:
       GROQ_API_KEY: ${{ secrets.BENCH_GROQ_API_KEY }}
       BENCH_LIMIT: ${{ vars.BENCH_LIMIT || '2' }}
       BENCH_UNSUPPORTED: ${{ vars.BENCH_UNSUPPORTED || '0' }}
+      # Only ever read as quoted shell variables, never pasted into a script.
+      REMOTE_URL: ${{ inputs.repo_url }}
+      REQUEST_ID: ${{ inputs.request_id }}
     steps:
+      - name: Check inputs
+        run: |
+          if [ -n "$REQUEST_ID" ] && ! [[ "$REQUEST_ID" =~ ^[a-f0-9]{8,32}$ ]]; then
+            echo "request_id must be 8-32 hex characters"; exit 1
+          fi
+          if [ -n "$REMOTE_URL" ] && ! [[ "$REMOTE_URL" =~ ^https://(github\.com|gitlab\.com)/[A-Za-z0-9._/-]+$ ]]; then
+            echo "repo_url must be a public GitHub or GitLab URL"; exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - name: Free disk space
@@ -75,7 +103,12 @@ jobs:
       - name: Submit repos by URL and wait for reports
         id: e2e
         continue-on-error: true
-        run: npm run bench:e2e -- --limit "$BENCH_LIMIT" --unsupported "$BENCH_UNSUPPORTED" --deadline 240
+        run: |
+          if [ -n "$REMOTE_URL" ]; then
+            npm run bench:e2e -- --url "$REMOTE_URL" --deadline 60
+          else
+            npm run bench:e2e -- --limit "$BENCH_LIMIT" --unsupported "$BENCH_UNSUPPORTED" --deadline 240
+          fi
 
       - name: Release checks over the stored results
         id: report
@@ -89,6 +122,7 @@ jobs:
         if: always()
         run: |
           mkdir -p bench-out
+          if [ -n "$REQUEST_ID" ]; then npm run bench:export -- bench-out/bundle || true; fi
           docker exec codelens-postgres-1 pg_dump -U codelens -Fc codelens > bench-out/db.dump
           docker compose stop s3
           docker run --rm -v codelens_s3-data:/data:ro -v "$PWD/bench-out:/out" alpine:3.20 tar czf /out/s3.tgz -C /data .
@@ -98,7 +132,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bench-e2e-${{ github.run_number }}
+          name: ${{ inputs.request_id && format('remote-{0}', inputs.request_id) || format('bench-e2e-{0}', github.run_number) }}
           path: bench-out
           retention-days: 14
 

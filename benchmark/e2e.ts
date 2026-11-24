@@ -14,11 +14,13 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import type { EvaluationView, ReportView } from '@codelens/shared';
 import { benchDir } from './clone';
-import { BenchmarkFileSchema, type BenchmarkRepo } from './schema';
+import { BenchmarkFileSchema } from './schema';
 
 const { values: args } = parseArgs({
   options: {
     only: { type: 'string' },
+    /** Any repository, instead of picking from repos.json (used by remote evaluations). */
+    url: { type: 'string' },
     limit: { type: 'string', default: '12' },
     unsupported: { type: 'string', default: '2' },
     api: { type: 'string', default: process.env.API_URL ?? 'http://127.0.0.1:4000' },
@@ -59,18 +61,29 @@ function spread<T>(items: T[], n: number): T[] {
 const file = BenchmarkFileSchema.parse(
   JSON.parse(await readFile(join(benchDir, 'repos.json'), 'utf8')),
 );
-const repos: BenchmarkRepo[] = args.only
-  ? file.repos.filter((r) => r.id === args.only)
-  : [
-      ...spread(
-        file.repos.filter((r) => r.layout !== 'unsupported'),
-        Number(args.limit),
-      ),
-      ...spread(
-        file.repos.filter((r) => r.layout === 'unsupported'),
-        Number(args.unsupported),
-      ),
-    ];
+type Target = { id: string; repoUrl: string; layout: string };
+const repos: Target[] = args.url
+  ? [
+      {
+        id: submitterFor(args.url)
+          .replace(/[^a-z0-9]+/gi, '-')
+          .toLowerCase(),
+        repoUrl: args.url,
+        layout: 'not labelled',
+      },
+    ]
+  : args.only
+    ? file.repos.filter((r) => r.id === args.only)
+    : [
+        ...spread(
+          file.repos.filter((r) => r.layout !== 'unsupported'),
+          Number(args.limit),
+        ),
+        ...spread(
+          file.repos.filter((r) => r.layout === 'unsupported'),
+          Number(args.unsupported),
+        ),
+      ];
 if (!repos.length) throw new Error('No repos selected');
 
 type Row = {
@@ -90,10 +103,15 @@ type Row = {
   error?: string;
 };
 
-const cohort = await call<{ id: string }>('POST', '/cohorts', {
-  name: `Benchmark ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`,
-});
-console.log(`Cohort ${cohort.id}; submitting ${repos.length} repos by URL only\n`);
+// A single remote evaluation is imported elsewhere on its own, so it gets no cohort.
+const cohort = args.url
+  ? null
+  : await call<{ id: string }>('POST', '/cohorts', {
+      name: `Benchmark ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`,
+    });
+console.log(
+  `Submitting ${repos.length} repos by URL only${cohort ? ` into cohort ${cohort.id}` : ''}\n`,
+);
 
 // Submit everything up front; the worker's queue decides the order.
 const rows: Row[] = [];
@@ -117,7 +135,7 @@ for (const repo of repos) {
     const created = await call<{ id: string }>('POST', '/evaluations', {
       repoUrl: repo.repoUrl,
       submitterName: submitterFor(repo.repoUrl),
-      cohortId: cohort.id,
+      ...(cohort ? { cohortId: cohort.id } : {}),
     });
     row.evaluationId = created.id;
     row.status = 'queued';
@@ -211,7 +229,7 @@ console.log(summary);
 
 await mkdir(join(benchDir, 'results'), { recursive: true });
 const out = join(benchDir, 'results', `e2e-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
-await writeFile(out, JSON.stringify({ cohortId: cohort.id, rows }, null, 2));
+await writeFile(out, JSON.stringify({ cohortId: cohort?.id ?? null, rows }, null, 2));
 console.log(`\nSaved ${out}`);
 if (process.env.GITHUB_STEP_SUMMARY)
   await appendFile(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);

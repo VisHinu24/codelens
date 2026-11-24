@@ -12,6 +12,7 @@
     "typecheck": "tsc -p . --noEmit"
   },
   "dependencies": {
+    "@codelens/analyzers": "*",
     "@codelens/db": "*",
     "@codelens/report": "*",
     "@codelens/scoring": "*",

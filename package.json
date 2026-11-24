@@ -42,7 +42,8 @@
     "bench:scoring": "node --env-file-if-exists=.env --import tsx benchmark/scoring.ts",
     "bench:report": "node --env-file-if-exists=.env --import tsx benchmark/report.ts",
     "bench:e2e": "node --env-file-if-exists=.env --import tsx benchmark/e2e.ts",
-    "bench:restore": "node --env-file-if-exists=.env --import tsx benchmark/restore.ts"
+    "bench:restore": "node --env-file-if-exists=.env --import tsx benchmark/restore.ts",
+    "bench:export": "node --env-file-if-exists=.env --import tsx benchmark/export.ts"
   },
   "devDependencies": {
     "@codelens/ai": "*",
