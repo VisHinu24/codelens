@@ -2,6 +2,9 @@ import { redactedRequest, type ReportsQueue } from '@codelens/server';
 import { MANIFEST_SCHEMA_VERSION, STAGES } from '@codelens/shared';
 import express from 'express';
 import { pinoHttp } from 'pino-http';
+import { devAuthConfig, type AuthConfig } from './auth/config';
+import { loadSession } from './auth/context';
+import { authRouter } from './auth/routes';
 import { errorHandler } from './errors';
 import { rateLimit } from './rate-limit';
 import { evaluationsRouter, type EvaluationRouteDeps } from './routes/evaluations';
@@ -18,6 +21,8 @@ export type AppDeps = EvaluationRouteDeps &
     reportsQueue?: ReportsQueue;
     /** Development only: evaluate on GitHub Actions and import the result. Off when unset. */
     remote?: RemoteConfig;
+    /** Sign-in settings; development defaults (dev login, no Google) when unset. */
+    auth?: AuthConfig;
     /** Caps requests that start work (new evaluations, re-runs) per client IP; off when unset. */
     writeLimitPerMinute?: number;
   };
@@ -36,6 +41,7 @@ export function createApp(deps: AppDeps) {
   // A class list of 500 rows is larger than any other request body.
   app.post('/cohorts/:id/submissions', express.json({ limit: '512kb' }));
   app.use(express.json({ limit: '100kb' }));
+  app.use(loadSession(deps.prisma));
 
   app.get('/health', async (_req, res) => {
     const [database, queue] = await Promise.all([
@@ -75,6 +81,7 @@ export function createApp(deps: AppDeps) {
     // Links are guessable only by brute force; this makes that pointless.
     app.use('/shared', rateLimit({ max: 60, windowMs: 60_000 }));
   }
+  app.use('/auth', authRouter({ ...deps, auth: deps.auth ?? devAuthConfig() }));
   const viva = vivaRouters(deps);
   app.use('/evaluations', evaluationsRouter(deps));
   app.use('/evaluations', viva.evaluator);

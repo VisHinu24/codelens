@@ -43,7 +43,8 @@
     "bench:report": "node --env-file-if-exists=.env --import tsx benchmark/report.ts",
     "bench:e2e": "node --env-file-if-exists=.env --import tsx benchmark/e2e.ts",
     "bench:restore": "node --env-file-if-exists=.env --import tsx benchmark/restore.ts",
-    "bench:export": "node --env-file-if-exists=.env --import tsx benchmark/export.ts"
+    "bench:export": "node --env-file-if-exists=.env --import tsx benchmark/export.ts",
+    "org:create": "node --env-file-if-exists=.env --import tsx apps/api/src/cli/org-create.ts"
   },
   "devDependencies": {
     "@codelens/ai": "*",

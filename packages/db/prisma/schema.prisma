@@ -119,6 +119,7 @@ model Organization {
   submissions Submission[]
   auditLogs   AuditLog[]
   webhooks    WebhookEndpoint[]
+  invites     Invite[]
 }
 
 model User {
@@ -132,8 +133,59 @@ model User {
   scoreOverrides Score[]
   vivaOverrides  VivaQuestion[]
   auditLogs      AuditLog[]
+  /// Google's subject id: the identity after the first sign-in. A changed email doesn't move it.
+  googleSub      String?        @unique
+  sessions       Session[]
+  invitesSent    Invite[]       @relation("InvitesSent")
+  cohorts        CohortMember[]
 
   @@index([orgId])
+}
+
+/// A signed-in browser. Only the token's hash is stored; revoked on sign-out or role change.
+model Session {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  ip         String?
+  userAgent  String?
+
+  @@index([userId])
+}
+
+/// Lets one email sign in with Google and join an org with a role.
+model Invite {
+  id          String       @id @default(cuid())
+  orgId       String
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  email       String
+  role        UserRole
+  invitedById String?
+  invitedBy   User?        @relation("InvitesSent", fields: [invitedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime     @default(now())
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+
+  @@index([orgId])
+  @@index([email])
+}
+
+/// Evaluators see the cohorts they belong to.
+model CohortMember {
+  cohortId  String
+  cohort    Cohort   @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([cohortId, userId])
+  @@index([userId])
 }
 
 /// Default CodeLens rubric + per-org custom rubrics. Weights: { [ScoreCategory]: number }.
@@ -165,6 +217,7 @@ model Cohort {
   createdAt   DateTime        @default(now())
   submissions Submission[]
   rescores    CohortRescore[]
+  members     CohortMember[]
 
   @@index([orgId])
 }

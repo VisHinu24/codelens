@@ -3,9 +3,10 @@ import { createServerContext } from '@codelens/server';
 import { parseEnv, ServerEnvSchema } from '@codelens/shared';
 import { z } from 'zod';
 import { createApp } from './app';
+import { authConfigFromEnv, AuthEnvSchema } from './auth/config';
 
 const env = parseEnv(
-  ServerEnvSchema.extend({
+  ServerEnvSchema.extend(AuthEnvSchema.shape).extend({
     API_PORT: z.coerce.number().int().default(4000),
     /** Interface to listen on. There is no login yet (Phase 15), so only this machine by default. */
     API_HOST: z.string().min(1).default('127.0.0.1'),
@@ -38,6 +39,7 @@ const app = createApp({
   secrets,
   orgId: env.DEFAULT_ORG_ID,
   writeLimitPerMinute: env.API_WRITE_LIMIT_PER_MIN,
+  auth: authConfigFromEnv(env),
   // Never in production: it imports results from outside this install.
   ...(process.env.NODE_ENV !== 'production' && env.GITHUB_TOKEN && env.GITHUB_REPO
     ? {
