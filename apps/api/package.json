@@ -6,7 +6,8 @@
   "exports": {
     "./app": "./src/app.ts",
     "./auth/config": "./src/auth/config.ts",
-    "./auth/policy": "./src/auth/policy.ts"
+    "./auth/policy": "./src/auth/policy.ts",
+    "./secrets-rewrap": "./src/secrets-rewrap.ts"
   },
   "scripts": {
     "dev": "node --watch --env-file-if-exists=../../.env --import tsx src/index.ts",

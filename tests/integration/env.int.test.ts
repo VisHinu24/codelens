@@ -35,7 +35,7 @@ const handlers: StageHandlers = {
   runtime: async (ctx) => {
     seenByRuntime.set(
       ctx.evaluationId,
-      ctx.submission.envSealed ? secrets.open(ctx.submission.envSealed) : null,
+      ctx.submission.envSealed ? await secrets.open(ctx.submission.envSealed) : null,
     );
     return stubHandlers.runtime(ctx);
   },
@@ -93,7 +93,7 @@ describe('evaluator .env values', () => {
     expect(JSON.stringify(view)).not.toContain(SECRET);
 
     const row = await prisma.submission.findUniqueOrThrow({ where: { id: submissionId } });
-    expect(row.envSealed).toMatch(/^v1:/);
+    expect(row.envSealed).toMatch(/^v2:/);
     expect(row.envSealed).not.toContain('real-looking');
     expect(seenByRuntime.get(id)).toEqual({
       STRIPE_SECRET_KEY: SECRET,

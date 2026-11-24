@@ -188,7 +188,7 @@ export function createRuntimeStage(opts: {
 
     const evaluator =
       ctx.submission.envSealed && opts.secrets
-        ? opts.secrets.open(ctx.submission.envSealed)
+        ? await opts.secrets.open(ctx.submission.envSealed)
         : undefined;
     if (ctx.submission.envSealed && !opts.secrets)
       ctx.log.warn('evaluator env values present but ENV_ENCRYPTION_KEY is not set; ignoring them');

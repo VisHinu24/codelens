@@ -61,7 +61,7 @@ export function webhooksRouter(deps: WebhookRouteDeps) {
         orgId: currentOrg(),
         url: url.toString(),
         events: body.events,
-        secretSealed: deps.secrets.seal({ secret }),
+        secretSealed: await deps.secrets.seal({ secret }),
       },
     });
     await audit(prisma, {

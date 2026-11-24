@@ -163,7 +163,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
   const router = Router();
 
   /** Encrypted values + key names for the submission row, or nothing when none were given. */
-  function sealEnv(env: EnvValues | undefined) {
+  async function sealEnv(env: EnvValues | undefined) {
     if (!env || !Object.keys(env).length) return {};
     if (!deps.secrets) {
       throw new HttpError(
@@ -172,7 +172,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
         'This server cannot store .env values (ENV_ENCRYPTION_KEY is not set)',
       );
     }
-    return { envSealed: deps.secrets.seal(env), envKeys: Object.keys(env).sort() };
+    return { envSealed: await deps.secrets.seal(env), envKeys: Object.keys(env).sort() };
   }
 
   async function assertCohort(cohortId: string | undefined) {
@@ -286,7 +286,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
   async function createFromUrl(req: Request, res: Response) {
     const body = CreateUrlEvaluationSchema.parse(req.body ?? {});
     await assertCohort(body.cohortId);
-    const sealed = sealEnv(body.env);
+    const sealed = await sealEnv(body.env);
     const rubric = await submittedRubric(body.rubric, body.cohortId);
     await createAndEnqueue(
       res,
@@ -312,7 +312,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
         throw new HttpError(400, 'invalid_zip', 'File is not a zip archive');
       }
       await assertCohort(fields.cohortId);
-      const sealed = sealEnv(fields.env);
+      const sealed = await sealEnv(fields.env);
       const rubric = await submittedRubric(fields.rubric, fields.cohortId);
 
       const zipKey = submissionZipKey(currentOrg(), randomUUID());
@@ -459,7 +459,7 @@ export function evaluationsRouter(deps: EvaluationRouteDeps) {
         'Ingest, static analysis and install must have completed to re-run with new values',
       );
     }
-    const sealed = sealEnv(env);
+    const sealed = await sealEnv(env);
     const rerun = await createEnvRerun(
       { prisma, storage, orgId: currentOrg() },
       { id, submissionId: evaluation.submissionId, rubricId: evaluation.rubricId, statuses },

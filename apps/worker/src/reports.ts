@@ -258,7 +258,7 @@ async function processWebhook(
     await deps.prisma.webhookDelivery.update({ where: { id: d.id }, data: { status: 'failed' } });
     return;
   }
-  const { secret } = deps.secrets.open(d.endpoint.secretSealed);
+  const { secret } = await deps.secrets.open(d.endpoint.secretSealed);
   const body = JSON.stringify(d.payload);
   let code: number | null = null;
   try {
