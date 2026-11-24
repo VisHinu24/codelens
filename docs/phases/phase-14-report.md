@@ -56,7 +56,7 @@ Legend: **P0** must ship · **P1** should ship · **P2** stretch
 
   An earlier, cancelled run with 14 repos also showed an unsupported repo ending with a report, and `harisx404-medicalink-hms` stopping at ingest because the repository is no longer on GitHub. The sample is small on purpose; set the `BENCH_LIMIT` repository variable for a larger one.
 
-- **Verdict in < 5 minutes (open):** download the run's `bench-e2e-<n>` artifact, load it with `npm run bench:restore -- <folder> --yes` (replaces the local database and stored files; nothing from the projects runs locally), and have each evaluator open an unseen report from the "Benchmark" cohort.
+- **Verdict in < 5 minutes (open):** download the run's `bench-e2e-<n>` artifact, load it with `npm run bench:restore -- "<folder>" replace` (replaces the local database and stored files; nothing from the projects runs locally), and have each evaluator open an unseen report from the "Benchmark" cohort.
 
 How the gate is measured:
 
