@@ -15,3 +15,4 @@ coverage/
 # Benchmark clones and run output
 benchmark/workdir/
 benchmark/results/
+bench-out/
