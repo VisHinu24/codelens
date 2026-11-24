@@ -221,6 +221,20 @@ describe('live viva', () => {
     expect(after.body.score.percent).toBe(53.3);
     await request(app).patch(`/evaluations/${id}/viva/questions/${q2}`).send({ grade: null });
     expect((await prisma.vivaQuestion.findUniqueOrThrow({ where: { id: q2! } })).grade).toBe(0.2);
+    // Both changes to the Understanding score are audited, in order.
+    const audit = await prisma.auditLog.findMany({
+      where: { evaluationId: id, action: { startsWith: 'viva.' } },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(audit.map((a) => a.action)).toEqual([
+      'viva.grade_override',
+      'viva.grade_override_removed',
+    ]);
+    expect(audit[0]).toMatchObject({
+      note: 'Explained it well in person',
+      after: { grade: 0.7 },
+      subject: { evaluationId: id },
+    });
     expect(q3).toBeDefined();
   });
 

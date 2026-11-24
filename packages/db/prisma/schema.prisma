@@ -83,7 +83,7 @@ enum VivaKind {
   what_if
 }
 
-/// created → open (student started the timer) → submitted → graded (or grading_failed).
+/// created â†’ open (student started the timer) â†’ submitted â†’ graded (or grading_failed).
 /// cancelled when the evaluator replaces it with a new session.
 enum VivaSessionStatus {
   created
@@ -211,7 +211,7 @@ model Evaluation {
   /// Root-cause category when runResult = failed.
   failureReason String?
   manifestKey   String?
-  /// Set on a re-run with new env values: stages 1–3 were reused from this evaluation.
+  /// Set on a re-run with new env values: stages 1â€“3 were reused from this evaluation.
   rerunOfId     String?
   startedAt     DateTime?
   finishedAt    DateTime?
@@ -307,7 +307,7 @@ model Score {
   included       Boolean       @default(true)
   /// deterministic | ai | evaluator
   source         String        @default("deterministic")
-  /// Weight out of 100 after rescaling, and raw (or override) × weight / 100.
+  /// Weight out of 100 after rescaling, and raw (or override) Ã— weight / 100.
   weight         Float
   weighted       Float
   rubricVersion  Int
@@ -341,7 +341,7 @@ model VivaQuestion {
   code           String     @default("")
   studentAnswer  String?
   answeredAt     DateTime?
-  /// Grade in use, 0–1: the evaluator's override when there is one, else the AI grade.
+  /// Grade in use, 0â€“1: the evaluator's override when there is one, else the AI grade.
   grade          Float?
   aiGrade        Float?
   /// correct / partial / incorrect / no_answer
@@ -384,7 +384,8 @@ model AuditLog {
   orgId        String
   org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   evaluationId String?
-  evaluation   Evaluation?  @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  /// Kept when the evaluation is deleted (SetNull); subject says what it was about.
+  evaluation   Evaluation?  @relation(fields: [evaluationId], references: [id], onDelete: SetNull)
   actorId      String?
   actor        User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
   /// e.g. score.override, score.override_removed, score.rubric_changed
@@ -394,6 +395,8 @@ model AuditLog {
   before       Json?
   after        Json?
   note         String?
+  /// Small snapshot of what the entry is about (e.g. submitter, evaluation id), readable after deletion.
+  subject      Json?
   createdAt    DateTime     @default(now())
 
   @@index([orgId, createdAt])

@@ -229,10 +229,23 @@ export function vivaRouters(deps: VivaRouteDeps) {
   evaluator.patch('/:id/viva/questions/:questionId', async (req, res) => {
     const { id, questionId } = VivaQuestionParamsSchema.parse(req.params);
     const body = OverrideVivaGradeSchema.parse(req.body ?? {});
-    await findEvaluation(id);
+    const evaluation = await findEvaluation(id);
     const q = await prisma.vivaQuestion.findFirst({ where: { id: questionId, evaluationId: id } });
     if (!q) throw new HttpError(404, 'not_found', 'Question not found');
-    const updated = await prisma.vivaQuestion.update({
+    // An override changes the Understanding score, so it is audited like a score override.
+    const audit = prisma.auditLog.create({
+      data: {
+        orgId,
+        evaluationId: id,
+        action: body.grade === null ? 'viva.grade_override_removed' : 'viva.grade_override',
+        target: `question ${q.position}`,
+        before: { grade: q.grade, overrideGrade: q.overrideGrade, aiGrade: q.aiGrade },
+        after: { grade: body.grade === null ? q.aiGrade : body.grade },
+        note: body.grade === null ? null : (body.note ?? null),
+        subject: { evaluationId: id, submitterName: evaluation.submission.submitterName },
+      },
+    });
+    const update = prisma.vivaQuestion.update({
       where: { id: q.id },
       data:
         body.grade === null
@@ -252,6 +265,7 @@ export function vivaRouters(deps: VivaRouteDeps) {
               grade: body.grade,
             },
     });
+    const [updated] = await prisma.$transaction([update, audit]);
     await rescore(prisma, id);
     res.json({
       id: updated.id,

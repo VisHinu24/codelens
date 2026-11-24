@@ -1,4 +1,4 @@
-import type { ReportsQueue } from '@codelens/server';
+import { redactedRequest, type ReportsQueue } from '@codelens/server';
 import { MANIFEST_SCHEMA_VERSION, STAGES } from '@codelens/shared';
 import express from 'express';
 import { pinoHttp } from 'pino-http';
@@ -29,6 +29,8 @@ export function createApp(deps: AppDeps) {
     pinoHttp({
       logger: deps.logger,
       autoLogging: { ignore: (req) => req.url === '/health' },
+      // Viva and share links carry their secret in the path.
+      serializers: { req: redactedRequest },
     }),
   );
   // A class list of 500 rows is larger than any other request body.

@@ -60,6 +60,12 @@ export const AiEnvSchema = z.object({
   AI_MAX_INPUT_PER_CALL: optionalInt,
   GROQ_API_KEY: optionalString,
   ANTHROPIC_API_KEY: optionalString,
+  /**
+   * `confirmed` once the provider's zero-data-retention terms are in place for this account.
+   * Production sends no student code or answers to an AI provider without it.
+   */
+  AI_ZERO_DATA_RETENTION: z.preprocess(emptyAsUndefined, z.enum(['confirmed']).optional()),
+  NODE_ENV: optionalString,
 });
 
 export type AiConfig =
@@ -80,6 +86,12 @@ export function aiConfigFromEnv(env: Record<string, string | undefined>): AiConf
     return { provider, reason: 'No AI provider configured (set GROQ_API_KEY or AI_PROVIDER)' };
   if (provider === 'groq' && !e.GROQ_API_KEY)
     throw new Error('AI_PROVIDER=groq needs GROQ_API_KEY');
+  if (e.NODE_ENV === 'production' && e.AI_ZERO_DATA_RETENTION !== 'confirmed')
+    return {
+      provider: 'none',
+      reason:
+        "AI is off: the provider's zero-data-retention terms aren't confirmed (AI_ZERO_DATA_RETENTION=confirmed)",
+    };
   const d = PROVIDER_DEFAULTS[provider];
   return {
     provider,
