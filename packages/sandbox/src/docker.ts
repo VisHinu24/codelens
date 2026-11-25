@@ -18,10 +18,17 @@ export class DockerError extends Error {
     readonly args: string[],
     readonly result: DockerResult,
   ) {
-    super(
-      `docker ${args.slice(0, 3).join(' ')} failed: ${result.stderr.trim().split('\n').pop() ?? result.code}`,
-    );
+    super(`docker ${args.slice(0, 3).join(' ')} failed: ${reason(result)}`);
   }
+}
+
+/** Docker's last error line. It ends with a "Run 'docker run --help'" hint that says nothing. */
+function reason(result: DockerResult) {
+  const lines = result.stderr
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !/^Run 'docker .*--help'/.test(l));
+  return lines.pop() ?? `exit code ${result.code}`;
 }
 
 /** Keeps the last `max` characters (logs can be huge; the end is what matters). */
