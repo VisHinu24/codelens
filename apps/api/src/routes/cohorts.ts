@@ -330,15 +330,39 @@ export function cohortsRouter(deps: CohortRouteDeps) {
     const { id } = CohortIdParamsSchema.parse(req.params);
     const { email } = MemberSchema.parse(req.body ?? {});
     await findCohort(id);
-    const user = await prisma.user.findFirst({
-      where: {
-        orgId: currentOrg(),
-        email: { equals: email, mode: 'insensitive' },
-        role: { in: ['admin', 'evaluator'] },
-      },
-    });
-    if (!user) {
-      throw new HttpError(404, 'not_found', 'No admin or evaluator with that email in this org');
+    const sameEmail = { equals: email, mode: 'insensitive' as const };
+    const user = await prisma.user.findFirst({ where: { orgId: currentOrg(), email: sameEmail } });
+    if (!user || user.removedAt) {
+      // The usual cause: invited, but the account only exists after their first sign-in.
+      const invite = await prisma.invite.findFirst({
+        where: {
+          orgId: currentOrg(),
+          email: sameEmail,
+          acceptedAt: null,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+      });
+      throw invite
+        ? new HttpError(
+            409,
+            'invite_pending',
+            "They're invited but haven't signed in yet. Add them after their first sign-in",
+          )
+        : new HttpError(
+            404,
+            'not_found',
+            user
+              ? 'That person was removed from this org'
+              : 'Nobody with that email in this org. An admin can invite them in Settings',
+          );
+    }
+    if (user.role === 'student') {
+      throw new HttpError(
+        409,
+        'not_staff',
+        "That's a student account. Only admins and evaluators can be cohort members",
+      );
     }
     await prisma.$transaction([
       prisma.cohortMember.upsert({

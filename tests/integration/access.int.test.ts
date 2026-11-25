@@ -143,6 +143,30 @@ describe('evaluators', () => {
     await alice.delete(`/cohorts/${cohortId}/members/${bobId}`).expect(204);
     await bob.get(`/evaluations/${inCohort}`).expect(404);
   });
+
+  it('says why someone cannot be added to a cohort', async () => {
+    const add = (who: string) =>
+      alice.post(`/cohorts/${cohortId}/members`).send({ email: email(who) });
+
+    await userIn(orgId, 'student', email('stella'));
+    expect((await add('stella').expect(409)).body.error).toBe('not_staff');
+
+    await prisma.invite.create({
+      data: {
+        orgId,
+        email: email('ivan'),
+        role: 'evaluator',
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+    });
+    expect((await add('ivan').expect(409)).body.error).toBe('invite_pending');
+
+    const rita = await userIn(orgId, 'evaluator', email('rita'));
+    await prisma.user.update({ where: { email: rita }, data: { removedAt: new Date() } });
+    expect((await add('rita').expect(404)).body.message).toMatch(/removed/);
+
+    expect((await add('nobody').expect(404)).body.message).toMatch(/invite them/);
+  });
 });
 
 describe('students', () => {
