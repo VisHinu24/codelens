@@ -331,7 +331,15 @@ export function cohortsRouter(deps: CohortRouteDeps) {
     const { email } = MemberSchema.parse(req.body ?? {});
     await findCohort(id);
     const sameEmail = { equals: email, mode: 'insensitive' as const };
-    const user = await prisma.user.findFirst({ where: { orgId: currentOrg(), email: sameEmail } });
+    // Emails are unique across CodeLens, so this finds the account in whichever org holds it.
+    const user = await prisma.user.findFirst({ where: { email: sameEmail } });
+    if (user && user.orgId !== currentOrg()) {
+      throw new HttpError(
+        409,
+        'other_org',
+        'That email has an account in another organisation. An account belongs to one organisation, so it cannot join this cohort',
+      );
+    }
     if (!user || user.removedAt) {
       // The usual cause: invited, but the account only exists after their first sign-in.
       const invite = await prisma.invite.findFirst({

@@ -89,7 +89,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await prisma.organization.delete({ where: { id: orgId } });
+  await prisma.organization.deleteMany({ where: { id: { in: [orgId, `${orgId}_elsewhere`] } } });
   await queue.close();
   storage.destroy();
 });
@@ -166,6 +166,15 @@ describe('evaluators', () => {
     expect((await add('rita').expect(404)).body.message).toMatch(/removed/);
 
     expect((await add('nobody').expect(404)).body.message).toMatch(/invite them/);
+
+    // An account in another org: neither the cohort nor an invite can take it, and both say so.
+    await userIn(`${orgId}_elsewhere`, 'evaluator', email('olga'));
+    expect((await add('olga').expect(409)).body.error).toBe('other_org');
+    const invite = await admin
+      .post('/org/invites')
+      .send({ email: email('olga'), role: 'evaluator' })
+      .expect(409);
+    expect(invite.body.message).toMatch(/another organisation/);
   });
 });
 
