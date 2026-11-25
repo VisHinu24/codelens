@@ -95,7 +95,8 @@ jobs:
           nohup npm run start -w @codelens/api > api.log 2>&1 &
           nohup npm run start -w @codelens/worker > worker.log 2>&1 &
           for i in $(seq 1 60); do
-            curl -sf http://127.0.0.1:4000/evaluations > /dev/null && exit 0
+            # /health needs no sign-in and answers 200 once the database and queue are up.
+            curl -sf http://127.0.0.1:4000/health > /dev/null && exit 0
             sleep 2
           done
           echo "API did not start"; tail -50 api.log; exit 1
