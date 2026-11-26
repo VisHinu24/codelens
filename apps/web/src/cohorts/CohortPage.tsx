@@ -7,7 +7,7 @@ import {
   type ScoreCategory,
 } from '@codelens/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Download, Flag, Plus, Users } from 'lucide-react';
+import { ChevronRight, Download, Flag, Plus, Trash2, Users } from 'lucide-react';
 import { useDeferredValue, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api';
@@ -340,15 +340,7 @@ function Heat({ value }: { value: number | undefined }) {
 type Member = { id: string; email: string; name: string | null; role: string };
 
 /** Who can see this cohort. Evaluators only see cohorts they belong to. */
-function Members({
-  id,
-  canDelete,
-  onDeleted,
-}: {
-  id: string;
-  canDelete: boolean;
-  onDeleted: () => void;
-}) {
+function Members({ id }: { id: string }) {
   const client = useQueryClient();
   const [email, setEmail] = useState('');
   const members = useQuery({
@@ -368,11 +360,7 @@ function Members({
     mutationFn: (userId: string) => api(`/cohorts/${id}/members/${userId}`, { method: 'DELETE' }),
     onSuccess: refresh,
   });
-  const destroy = useMutation({
-    mutationFn: () => api(`/cohorts/${id}`, { method: 'DELETE' }),
-    onSuccess: onDeleted,
-  });
-  const error = add.error ?? remove.error ?? destroy.error;
+  const error = add.error ?? remove.error;
 
   return (
     <section className="grid gap-3 rounded-xl bg-surface p-5 ring-1 ring-line ring-inset">
@@ -427,23 +415,6 @@ function Members({
           </li>
         ))}
       </ul>
-      {canDelete && (
-        <div className="border-t border-line pt-3">
-          <Button
-            disabled={destroy.isPending}
-            onClick={() => {
-              if (
-                window.confirm(
-                  'Delete this cohort with every submission, report and stored file in it? This cannot be undone.',
-                )
-              )
-                destroy.mutate();
-            }}
-          >
-            {destroy.isPending ? 'Deleting' : 'Delete cohort'}
-          </Button>
-        </div>
-      )}
     </section>
   );
 }
@@ -455,6 +426,13 @@ export function CohortPage() {
   const [showMembers, setShowMembers] = useState(false);
   const me = useAuth();
   const client = useQueryClient();
+  const destroy = useMutation({
+    mutationFn: () => api(`/cohorts/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['cohorts'] });
+      navigate('/cohorts', { replace: true });
+    },
+  });
   const [search, setSearch] = useState('');
   const q = useDeferredValue(search.trim());
   const [run, setRun] = useState('');
@@ -563,20 +541,33 @@ export function CohortPage() {
             <Plus size={16} strokeWidth={1.5} />
             Add students
           </Button>
+          {me.data?.role === 'admin' && (
+            <Button
+              variant="danger"
+              disabled={destroy.isPending}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `Delete "${c.name}" with every submission, report and stored file in it? This cannot be undone.`,
+                  )
+                )
+                  destroy.mutate();
+              }}
+            >
+              <Trash2 size={16} strokeWidth={1.5} />
+              {destroy.isPending ? 'Deleting' : 'Delete cohort'}
+            </Button>
+          )}
         </div>
       </header>
+      {destroy.error && (
+        <p role="alert" className="rounded-lg bg-invert px-4 py-3 text-on-invert">
+          {destroy.error.message}
+        </p>
+      )}
 
       {adding && <AddStudents id={id} onDone={() => setAdding(false)} />}
-      {showMembers && (
-        <Members
-          id={id}
-          canDelete={me.data?.role === 'admin'}
-          onDeleted={() => {
-            void client.invalidateQueries({ queryKey: ['cohorts'] });
-            navigate('/cohorts', { replace: true });
-          }}
-        />
-      )}
+      {showMembers && <Members id={id} />}
 
       <div className="grid grid-cols-2 rounded-xl ring-1 ring-line ring-inset md:grid-cols-4">
         {stats.map(([label, value], i) => (

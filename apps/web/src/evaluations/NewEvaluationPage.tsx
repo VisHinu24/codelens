@@ -172,6 +172,34 @@ export function NewEvaluationPage() {
           </div>
         )}
 
+        <label className={`${labelClass} sm:max-w-sm`} htmlFor="evaluation-cohort">
+          Cohort
+          <select
+            id="evaluation-cohort"
+            value={cohortId}
+            onChange={(e) => setCohortId(e.target.value)}
+            className={fieldClass}
+            disabled={cohorts.isLoading}
+          >
+            <option value="">One-off evaluation (no cohort)</option>
+            {cohorts.data?.items.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          {cohorts.isError && (
+            <span className="text-xs text-fg-3">
+              Couldn't load cohorts. The evaluation will be one-off.
+            </span>
+          )}
+          {cohorts.isSuccess && !cohorts.data.items.length && (
+            <span className="text-xs text-fg-3">
+              No cohorts yet. Create one under Cohorts to group submissions.
+            </span>
+          )}
+        </label>
+
         {progress !== null && (
           <div>
             <div className="mb-1 flex justify-between text-[13px] text-fg-2">
@@ -221,24 +249,6 @@ export function NewEvaluationPage() {
             />
           </summary>
           <div className="grid gap-5 px-4 pt-1 pb-4">
-            {!!cohorts.data?.items.length && (
-              <label className={labelClass} htmlFor="evaluation-cohort">
-                Cohort
-                <select
-                  id="evaluation-cohort"
-                  value={cohortId}
-                  onChange={(e) => setCohortId(e.target.value)}
-                  className={fieldClass}
-                >
-                  <option value="">One-off evaluation</option>
-                  {cohorts.data.items.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
             <label className={labelClass} htmlFor="submitter">
               Submitter name
               <input

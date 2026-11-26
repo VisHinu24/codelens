@@ -1,11 +1,13 @@
 import type { ButtonHTMLAttributes } from 'react';
 
-type Variant = 'primary' | 'lime' | 'secondary';
+type Variant = 'primary' | 'lime' | 'secondary' | 'danger';
 
 const VARIANTS: Record<Variant, string> = {
   primary: 'bg-invert text-on-invert hover:opacity-90',
   lime: 'bg-lime text-on-lime hover:opacity-90',
   secondary: 'bg-surface text-fg ring-1 ring-inset ring-line hover:bg-raised',
+  danger:
+    'bg-surface text-danger ring-1 ring-inset ring-danger/50 hover:bg-danger hover:text-white',
 };
 
 export const buttonClass = (variant: Variant = 'secondary', extra = '') =>

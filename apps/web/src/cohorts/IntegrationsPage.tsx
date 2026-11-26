@@ -60,8 +60,9 @@ export function IntegrationsPage() {
           <div>
             <h2 className="text-lg font-medium">Grade export</h2>
             <p className="mt-1 text-[13px] text-fg-2">
-              Moodle uses each student&apos;s ID, and Classroom their email. Students without one
-              are left out of that file.
+              One CSV per cohort: every student with their reference, run status, total, band,
+              category scores, red flags and viva status. The same file as Export grades on the
+              cohort page.
             </p>
           </div>
           {cohorts.data?.items.length ? (
@@ -82,21 +83,14 @@ export function IntegrationsPage() {
                 </select>
               </label>
               <div className="flex flex-wrap gap-2">
-                {[
-                  ['moodle', 'Moodle CSV'],
-                  ['classroom', 'Google Classroom CSV'],
-                  ['grades', 'Full gradebook'],
-                ].map(([format, label]) => (
-                  <a
-                    key={format}
-                    href={`/api/cohorts/${cohortId}/export.csv?format=${format}`}
-                    download
-                    className={buttonClass('secondary')}
-                  >
-                    <Download size={16} strokeWidth={1.5} />
-                    {label}
-                  </a>
-                ))}
+                <a
+                  href={`/api/cohorts/${cohortId}/export.csv?format=grades`}
+                  download
+                  className={buttonClass('secondary')}
+                >
+                  <Download size={16} strokeWidth={1.5} />
+                  Export grades (CSV)
+                </a>
               </div>
             </>
           ) : (

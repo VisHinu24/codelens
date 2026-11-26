@@ -257,6 +257,71 @@ function FindingRow({ f, open }: { f: ReportFinding; open: (t: EvidenceTarget) =
   );
 }
 
+const SEV_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+const ISSUE_PAGE = 10;
+const ISSUE_MIN = 5;
+
+/** Most severe first. Opens on the critical issues (at least ISSUE_MIN rows), then pages by ISSUE_PAGE. */
+function IssueList({
+  findings,
+  open,
+}: {
+  findings: ReportFinding[];
+  open: (t: EvidenceTarget) => void;
+}) {
+  const sorted = [...findings].sort(
+    (a, b) => (SEV_RANK[a.severity] ?? 9) - (SEV_RANK[b.severity] ?? 9),
+  );
+  const counts = sorted.reduce<Record<string, number>>((acc, f) => {
+    acc[f.severity] = (acc[f.severity] ?? 0) + 1;
+    return acc;
+  }, {});
+  const initial = Math.min(sorted.length, Math.max(counts.critical ?? 0, ISSUE_MIN));
+  const [shown, setShown] = useState(initial);
+  const visible = sorted.slice(0, shown);
+  const rest = sorted.length - shown;
+  return (
+    <div className="grid gap-3">
+      <p className="text-[13px] text-fg-3">
+        {Object.keys(SEV_RANK)
+          .filter((k) => counts[k])
+          .map((k) => `${counts[k]} ${k}`)
+          .join(' · ')}
+      </p>
+      <div className={`${card} overflow-hidden`}>
+        {visible.map((f) => (
+          <FindingRow key={f.id} f={f} open={open} />
+        ))}
+      </div>
+      {(rest > 0 || shown > initial) && (
+        <div className="flex flex-wrap items-center gap-3 text-[13px]">
+          {rest > 0 && (
+            <button
+              type="button"
+              onClick={() => setShown((n) => n + ISSUE_PAGE)}
+              className="h-8 rounded-lg px-3 ring-1 ring-line ring-inset hover:bg-raised"
+            >
+              Load {Math.min(ISSUE_PAGE, rest)} more
+            </button>
+          )}
+          {shown > initial && (
+            <button
+              type="button"
+              onClick={() => setShown(initial)}
+              className="h-8 rounded-lg px-3 text-fg-2 hover:bg-raised"
+            >
+              Show fewer
+            </button>
+          )}
+          <span className="text-fg-3">
+            Showing {Math.min(shown, sorted.length)} of {sorted.length}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const Row = ({ label, value }: { label: ReactNode; value: ReactNode }) => (
   <div className="flex justify-between gap-4 border-b border-line py-2 last:border-b-0">
     <span className="text-fg-2">{label}</span>
@@ -652,13 +717,7 @@ export function ReportBody({ report, actions }: { report: ReportView; actions?: 
       </Section>
 
       <Section id="issues" title="Issues by severity" section={s.issues} empty="No issues found.">
-        {(d) => (
-          <div className={`${card} overflow-hidden`}>
-            {d.map((f) => (
-              <FindingRow key={f.id} f={f} open={setTarget} />
-            ))}
-          </div>
-        )}
+        {(d) => <IssueList findings={d} open={setTarget} />}
       </Section>
 
       <Section

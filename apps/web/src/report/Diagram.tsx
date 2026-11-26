@@ -23,6 +23,13 @@ async function renderDiagram(id: string, source: string, dark: boolean) {
       tertiaryColor: dark ? '#141415' : '#f6f6f5',
       clusterBkg: dark ? '#141415' : '#f6f6f5',
       clusterBorder: dark ? '#3a3a3e' : '#c9c9c6',
+      mainBkg: dark ? '#212123' : '#ebebe9',
+      nodeBorder: dark ? '#55555a' : '#8c8c91',
+      textColor: dark ? '#ffffff' : '#0b0b0c',
+      // ER entity rows default to light greys that clash with the dark theme.
+      attributeBackgroundColorOdd: dark ? '#141415' : '#ffffff',
+      attributeBackgroundColorEven: dark ? '#1b1b1d' : '#f6f6f5',
+      edgeLabelBackground: dark ? '#141415' : '#f6f6f5',
     },
   });
   const { svg } = await mermaid.render(id, source);
