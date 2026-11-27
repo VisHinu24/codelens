@@ -28,6 +28,14 @@ const TABLES = [
 type Table = (typeof TABLES)[number];
 type Row = Record<string, unknown>;
 
+/** Columns that point at users or cohorts of the source install: always cleared on import. */
+const LOCAL_ONLY: Partial<Record<Table, Row>> = {
+  Submission: { cohortId: null, createdById: null },
+  Score: { overriddenById: null },
+  VivaQuestion: { overriddenById: null },
+  AuditLog: { actorId: null },
+};
+
 export type Bundle = {
   version: typeof BUNDLE_VERSION;
   orgId: string;
@@ -114,7 +122,7 @@ export async function exportBundle(opts: {
       await prisma.submission.findMany({
         where: { id: { in: evaluations.map((e) => e.submissionId) } },
       })
-    ).map((s) => ({ ...s, cohortId: null })),
+    ).map((s) => ({ ...s, cohortId: null, createdById: null })),
     Evaluation: evaluations.map((e) => ({
       ...e,
       rerunOfId: e.rerunOfId && ids.includes(e.rerunOfId) ? e.rerunOfId : null,
@@ -212,7 +220,12 @@ export async function importBundle(opts: {
   const rows = await prisma.$transaction(async (tx) => {
     let count = 0;
     for (const table of TABLES) {
-      let data = bundle.tables[table].map((r) => reviveRow(table, r));
+      // Users, cohorts and re-run links belong to the source install; an older bundle may still
+      // carry them, and they would break the foreign keys here.
+      let data = bundle.tables[table].map((r) => ({
+        ...reviveRow(table, r),
+        ...LOCAL_ONLY[table],
+      }));
       if (table === 'Evaluation') {
         // A rubric whose name and version already exist here under another id was skipped.
         const known = new Set(

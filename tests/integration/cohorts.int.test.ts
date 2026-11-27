@@ -82,13 +82,16 @@ async function scored(cid: string, who: string, ref: string | null, raw: number)
   return id;
 }
 
-async function until<T>(read: () => Promise<T>, ok: (v: T) => boolean, what: string) {
-  for (let i = 0; i < 200; i++) {
-    const v = await read();
-    if (ok(v)) return v;
+async function until<T>(read: () => Promise<T>, ok: (v: T) => boolean, what: string, ms = 20_000) {
+  const deadline = Date.now() + ms;
+  let v = await read();
+  while (!ok(v)) {
+    if (Date.now() > deadline)
+      throw new Error(`${what} did not finish in ${ms / 1000}s: ${JSON.stringify(v)}`);
     await new Promise((r) => setTimeout(r, 100));
+    v = await read();
   }
-  throw new Error(`${what} did not finish`);
+  return v;
 }
 
 const table = async (query: Record<string, string> = {}) =>
@@ -284,6 +287,8 @@ describe('exports', () => {
         async () => (await api.get(`/evaluations/${high}/report/pdf`)).body,
         (r) => r.status === 'completed' || r.status === 'failed',
         'PDF',
+        // A cold Chromium on a shared CI runner can take well over 20 seconds.
+        45_000,
       );
       expect(done).toMatchObject({ status: 'completed' });
       const file = await api

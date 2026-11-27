@@ -13,6 +13,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SEEDED_ADMIN } from './session';
 
 const env = parseEnv(ServerEnvSchema, process.env);
 const orgId = env.DEFAULT_ORG_ID;
@@ -30,6 +31,7 @@ async function seed() {
   const submission = await prisma.submission.create({
     data: {
       orgId,
+      createdById: (await prisma.user.findUniqueOrThrow({ where: { email: SEEDED_ADMIN } })).id,
       submitterName: 'Bundle Student',
       source: 'url',
       repoUrl: 'https://github.com/acme/bundle',
@@ -154,6 +156,29 @@ describe('evaluation bundles', () => {
   it('adds nothing when the same bundle is imported again', async () => {
     const again = await importBundle({ ...deps, dir });
     expect(again.rows).toBe(0);
+  });
+
+  it('drops links to users of the source install', async () => {
+    // A bundle from GitHub Actions: its submitter, override and audit actor are CI users that
+    // don't exist here.
+    const path = join(dir, 'bundle.json');
+    const original = await readFile(path, 'utf8');
+    const bundle = JSON.parse(original);
+    expect(bundle.tables.Submission[0].createdById).toBeNull();
+    bundle.tables.Submission[0].createdById = 'cuser0000000000000000ci';
+    bundle.tables.Score[0].overriddenById = 'cuser0000000000000000ci';
+    bundle.tables.AuditLog[0].actorId = 'cuser0000000000000000ci';
+    await writeFile(path, JSON.stringify(bundle));
+    await prisma.submission.deleteMany({ where: { id: submissionId } });
+    try {
+      await importBundle({ ...deps, dir });
+      const s = await prisma.submission.findUniqueOrThrow({ where: { id: submissionId } });
+      expect(s.createdById).toBeNull();
+      const score = await prisma.score.findFirstOrThrow({ where: { evaluationId } });
+      expect(score.overriddenById).toBeNull();
+    } finally {
+      await writeFile(path, original);
+    }
   });
 
   it('refuses a bundle with a file outside its evaluations', async () => {

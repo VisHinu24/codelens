@@ -9,8 +9,8 @@
 # that the dev API adds to the local install.
 #
 # Optional: repository variables BENCH_LIMIT (supported repos, default 2) and BENCH_UNSUPPORTED
-# (default 0), and secret BENCH_GROQ_API_KEY (turns on the AI stages; Groq's free tier covers
-# only a few repos a day).
+# (default 0), and a secret that turns on the AI stages: BENCH_ANTHROPIC_API_KEY (Claude, used
+# first) or BENCH_GROQ_API_KEY (Groq's free tier covers only a few repos a day).
 name: Benchmark end to end
 run-name: ${{ inputs.request_id && format('Remote evaluation {0} {1}', inputs.request_id, inputs.repo_url) || '' }}
 
@@ -47,6 +47,9 @@ jobs:
       WORKER_CONCURRENCY: '2'
       API_WRITE_LIMIT_PER_MIN: '200'
       GROQ_API_KEY: ${{ secrets.BENCH_GROQ_API_KEY }}
+      # Claude (the production provider) is used when its secret is set, otherwise Groq.
+      ANTHROPIC_API_KEY: ${{ secrets.BENCH_ANTHROPIC_API_KEY }}
+      AI_PROVIDER: ${{ secrets.BENCH_ANTHROPIC_API_KEY != '' && 'anthropic' || '' }}
       BENCH_LIMIT: ${{ vars.BENCH_LIMIT || '2' }}
       BENCH_UNSUPPORTED: ${{ vars.BENCH_UNSUPPORTED || '0' }}
       # Only ever read as quoted shell variables, never pasted into a script.
@@ -60,6 +63,12 @@ jobs:
           fi
           if [ -n "$REMOTE_URL" ] && ! [[ "$REMOTE_URL" =~ ^https://(github\.com|gitlab\.com)/[A-Za-z0-9._/-]+$ ]]; then
             echo "repo_url must be a public GitHub or GitLab URL"; exit 1
+          fi
+          if [ -z "$GROQ_API_KEY" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
+            msg="No AI key: understanding, review and viva are skipped. Add the repository secret BENCH_ANTHROPIC_API_KEY or BENCH_GROQ_API_KEY."
+            echo "::warning::$msg"; echo "> $msg" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "AI provider: ${AI_PROVIDER:-groq}"
           fi
 
       - uses: actions/checkout@v4
@@ -94,8 +103,9 @@ jobs:
         run: |
           nohup npm run start -w @codelens/api > api.log 2>&1 &
           nohup npm run start -w @codelens/worker > worker.log 2>&1 &
+          # /health needs no session (every other route answers 401 until bench:e2e signs in).
           for i in $(seq 1 60); do
-            curl -sf http://127.0.0.1:4000/evaluations > /dev/null && exit 0
+            curl -sf http://127.0.0.1:4000/health > /dev/null && exit 0
             sleep 2
           done
           echo "API did not start"; tail -50 api.log; exit 1
