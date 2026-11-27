@@ -16,3 +16,5 @@ coverage/
 benchmark/workdir/
 benchmark/results/
 bench-out/
+
+docs/CHECKPOINTS.md
