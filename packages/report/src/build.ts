@@ -13,6 +13,7 @@ import {
   STAGES,
   StageStatusMapSchema,
   TIER_LABELS,
+  UNSUPPORTED_STACK_REASON,
   type Evidence,
   type ReportApiRow,
   type ReportArchitecture,
@@ -507,6 +508,12 @@ export async function buildReport(
   const adjusted = categories.some((c) => c.adjusted);
   const run_ = runResult ? RUN_LABELS[runResult] : null;
   const bandLabel = scores?.bandLabel ?? null;
+  // Ingest stopped the pipeline: every later stage carries the same reason.
+  const stop = statuses.static_analysis;
+  const unsupported =
+    stop?.status === 'skipped' && stop.reason.startsWith(UNSUPPORTED_STACK_REASON)
+      ? stop.reason.slice(UNSUPPORTED_STACK_REASON.length)
+      : null;
   const headline =
     e.status === 'queued'
       ? 'Queued'
@@ -514,9 +521,11 @@ export async function buildReport(
         ? 'Evaluating'
         : e.status === 'cancelled'
           ? 'Cancelled'
-          : e.status === 'failed' && !scores
-            ? 'Evaluation incomplete'
-            : [run_ ?? 'Finished', bandLabel].filter(Boolean).join(' · ');
+          : unsupported
+            ? 'Not supported'
+            : e.status === 'failed' && !scores
+              ? 'Evaluation incomplete'
+              : [run_ ?? 'Finished', bandLabel].filter(Boolean).join(' · ');
 
   const tested = apiRows.filter((r) => r.status !== 'not_executed');
   const worked = tested.filter((r) => r.status === 'passed').length;
@@ -526,15 +535,17 @@ export async function buildReport(
       ? 'Waiting for a free sandbox. Nothing has run yet.'
       : e.status === 'running'
         ? 'Sections appear here as each stage finishes.'
-        : e.status === 'failed' && !scores
-          ? 'The run stopped early. Finished stages are kept, so it can resume.'
-          : runResult === 'failed'
-            ? firstCause
-              ? `The project didn't run: ${firstCause}`
-              : "The project didn't run."
-            : tested.length
-              ? `${worked} of ${tested.length} tested routes work.`
-              : 'No routes could be tested.';
+        : unsupported
+          ? `CodeLens v1 evaluates MERN projects. ${maskText(unsupported)}`
+          : e.status === 'failed' && !scores
+            ? 'The run stopped early. Finished stages are kept, so it can resume.'
+            : runResult === 'failed'
+              ? firstCause
+                ? `The project didn't run: ${firstCause}`
+                : "The project didn't run."
+              : tested.length
+                ? `${worked} of ${tested.length} tested routes work.`
+                : 'No routes could be tested.';
 
   return {
     audience,

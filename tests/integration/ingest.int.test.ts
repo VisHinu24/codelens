@@ -15,6 +15,7 @@ import {
   ProjectManifestSchema,
   ServerEnvSchema,
   type EvaluationView,
+  type ReportView,
 } from '@codelens/shared';
 import { createIngestStage } from '@codelens/worker/ingest';
 import { createPipelineWorker, type StageHandlers } from '@codelens/worker/pipeline';
@@ -246,6 +247,10 @@ describe('ingest stage', () => {
       expect(s.reason).toMatch(/not supported in V1: Next\.js/);
     }
     expect((await manifestOf(id)).supported).toBe(false);
+    // The report's verdict says so and why, instead of a bare "Finished".
+    const report = (await api.get(`/evaluations/${id}/report`)).body as ReportView;
+    expect(report.verdict.headline).toBe('Not supported');
+    expect(report.verdict.summary).toMatch(/evaluates MERN projects\. .*Next\.js/);
   });
 
   it('fails a malicious zip without retrying', async () => {
@@ -272,6 +277,9 @@ describe('ingest stage', () => {
       commitSha: expect.stringMatching(/^[0-9a-f]{40}$/),
     });
     expect(m.git?.commitCount).toBeGreaterThanOrEqual(1);
+    // No commit was pinned: the one that was cloned is recorded, so the report shows it.
+    const after = (await api.get(`/evaluations/${id}`)).body as EvaluationView;
+    expect(after.submission.commitSha).toBe(m.source.commitSha);
   });
 
   it('fails clearly for a repo that does not exist, without retrying', async () => {

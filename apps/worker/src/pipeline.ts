@@ -52,6 +52,11 @@ export type StageContext = {
   saveVivaQuestions: (questions: VivaQuestionRecord[]) => Promise<void>;
   /** Whether the project ran, and the root cause when it didn't (M4). */
   saveRunResult: (result: 'running' | 'partial' | 'failed', cause: string | null) => Promise<void>;
+  /**
+   * Records the commit a URL submission was cloned at when none was pinned, so the report and
+   * lists say what was graded and later runs of the submission grade the same code (M1).
+   */
+  saveSourceCommit: (commitSha: string) => Promise<void>;
 };
 
 export type VivaQuestionRecord = {
@@ -238,6 +243,13 @@ export async function processStageJob(deps: PipelineDeps, job: Job<EvaluationJob
             })),
           }),
         ]);
+      },
+      saveSourceCommit: async (commitSha) => {
+        // Never replaces a commit the evaluator pinned.
+        await deps.prisma.submission.updateMany({
+          where: { id: evaluation.submission.id, commitSha: null },
+          data: { commitSha },
+        });
       },
       saveRunResult: async (result, cause) => {
         await deps.prisma.evaluation.update({

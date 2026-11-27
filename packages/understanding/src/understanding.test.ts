@@ -310,6 +310,58 @@ describe('feature map', () => {
     expect(byKey('auth').pages.map((p) => p.path)).toEqual(['/login']);
   });
 
+  it('links pages to RTK Query routes through the hooks they use', () => {
+    const slice = 'client/src/slices/ordersApiSlice.js';
+    const page = (id: string, path: string, component: string) => ({
+      id,
+      path,
+      component,
+      componentFile: `client/src/pages/${component}.jsx`,
+      location: { file: 'client/src/App.jsx', line: 20 },
+    });
+    const text: Record<string, string> = {
+      ...files,
+      [slice]: 'x\n'.repeat(10),
+      'client/src/pages/MyOrders.jsx': 'const { data } = useGetOrdersQuery();\n',
+      'client/src/pages/Wishlist.jsx': '// imports the slice but uses none of its hooks\n',
+    };
+    const rtk = buildFeatureMap({
+      ...input,
+      manifest: {
+        ...manifest,
+        apiCalls: [
+          ...manifest.apiCalls,
+          {
+            id: 'c9',
+            method: 'GET',
+            path: '/api/orders',
+            partial: false,
+            location: { file: slice, line: 4 },
+            routeId: 'r4',
+            callers: ['useGetOrdersQuery', 'useLazyGetOrdersQuery'],
+          },
+        ],
+        pages: [
+          ...manifest.pages,
+          page('p8', '/myorders', 'MyOrders'),
+          page('p9', '/wishlist', 'Wishlist'),
+        ],
+      },
+      importGraph: {
+        ...input.importGraph,
+        'client/src/pages/MyOrders.jsx': [slice],
+        'client/src/pages/Wishlist.jsx': [slice],
+      },
+      lineCounts: new Map(Object.entries(text).map(([f, t]) => [f, t.split('\n').length])),
+      fileText: (f) => text[f],
+    });
+    const pageRoutes = Object.fromEntries(
+      rtk.flatMap((f) => f.pages.map((p) => [p.path, p.routeIds])),
+    );
+    expect(pageRoutes['/myorders']).toEqual(['r4']);
+    expect(pageRoutes['/wishlist']).toEqual([]);
+  });
+
   it('takes status from the API tests: any failure fails the feature', () => {
     expect(byKey('product')).toMatchObject({ status: 'failed', counts: { pass: 1, fail: 1 } });
     expect(byKey('auth').status).toBe('worked');

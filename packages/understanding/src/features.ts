@@ -245,9 +245,12 @@ export function buildFeatureMap(input: UnderstandingInput): Feature[] {
   for (const c of m.apiCalls) {
     if (!c.routeId || !routes.has(c.routeId)) continue;
     const line = c.location.line ?? 0;
-    const callers = (namedFns.get(c.location.file) ?? [])
-      .filter((f) => f.line <= line && line < f.line + f.lines)
-      .map((f) => f.name);
+    // Names the call is made through (an RTK Query endpoint's hooks), else the functions around it.
+    const callers = c.callers?.length
+      ? c.callers
+      : (namedFns.get(c.location.file) ?? [])
+          .filter((f) => f.line <= line && line < f.line + f.lines)
+          .map((f) => f.name);
     callsByFile.set(c.location.file, [
       ...(callsByFile.get(c.location.file) ?? []),
       { routeId: c.routeId, callers },

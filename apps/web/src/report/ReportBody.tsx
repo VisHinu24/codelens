@@ -368,7 +368,9 @@ export function ReportBody({ report, actions }: { report: ReportView; actions?: 
   ];
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+    // A container, so the verdict lays out by the report's own width, not the window's (the
+    // sidebar takes ~240px, and shared links show the report without it).
+    <div className="@container grid grid-cols-[minmax(0,1fr)] gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-[30px] leading-9 font-medium tracking-[-0.01em] break-words">
@@ -385,9 +387,9 @@ export function ReportBody({ report, actions }: { report: ReportView; actions?: 
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </header>
 
-      <section className="grid overflow-hidden rounded-2xl bg-surface ring-1 ring-line ring-inset md:grid-cols-[minmax(0,1fr)_280px]">
+      <section className="grid overflow-hidden rounded-2xl bg-surface ring-1 ring-line ring-inset @2xl:grid-cols-[minmax(0,1fr)_280px]">
         <div className="flex min-w-0 flex-col justify-center gap-3 p-6">
-          <h2 className="text-[34px] leading-[38px] font-medium tracking-[-0.025em] md:text-[44px] md:leading-[48px]">
+          <h2 className="text-[34px] leading-[38px] font-medium tracking-[-0.025em] break-words @3xl:text-[44px] @3xl:leading-[48px]">
             {v.headline}
           </h2>
           <p className="max-w-[62ch] text-[15px] leading-[22px] break-words text-fg-2">
@@ -396,12 +398,12 @@ export function ReportBody({ report, actions }: { report: ReportView; actions?: 
           {v.adjusted && <p className="text-[13px] text-fg-3">Adjusted by evaluator</p>}
         </div>
         <div
-          className={`flex flex-row items-end justify-between gap-6 px-6 py-5 md:min-h-44 md:flex-col md:items-stretch ${
+          className={`flex flex-row items-end justify-between gap-6 px-6 py-5 @2xl:min-h-44 @2xl:flex-col @2xl:items-stretch ${
             lime ? 'bg-lime text-on-lime' : 'bg-raised text-fg'
           }`}
         >
           <span className="text-[13px]">Score of 100</span>
-          <strong className="text-[52px] leading-[52px] font-medium tracking-[-0.04em] tabular-nums md:text-[68px] md:leading-[64px]">
+          <strong className="text-[52px] leading-[52px] font-medium tracking-[-0.04em] tabular-nums @2xl:text-[68px] @2xl:leading-[64px]">
             {v.total !== null ? v.total.toFixed(1) : '–'}
           </strong>
           <small className="font-mono text-xs">{v.tierLabel ?? `${done} of 9 stages`}</small>

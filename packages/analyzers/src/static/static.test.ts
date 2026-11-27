@@ -204,6 +204,47 @@ describe('analyzeProject on a MERN fixture', async () => {
     expect(calls['GET /api/missing']).toMatchObject({ partial: true, routeId: null });
   });
 
+  it('maps RTK Query endpoints to routes, with the hooks pages call them through', async () => {
+    const rtk = await analyse({
+      'client/src/constants.js': `export const BASE_URL = '';\nexport const USERS_URL = '/api/users';`,
+      'client/src/slices/apiSlice.js': `
+import { fetchBaseQuery, createApi } from '@reduxjs/toolkit/query/react';
+import { BASE_URL } from '../constants';
+export const apiSlice = createApi({ baseQuery: fetchBaseQuery({ baseUrl: BASE_URL }), endpoints: () => ({}) });
+`,
+      'client/src/slices/usersApiSlice.js': `
+import { apiSlice } from './apiSlice';
+import { USERS_URL } from '../constants';
+export const usersApiSlice = apiSlice.injectEndpoints({
+  endpoints: (builder) => ({
+    login: builder.mutation({ query: (data) => ({ url: \`\${USERS_URL}/login\`, method: 'POST', body: data }) }),
+    getUsers: builder.query({ query: () => ({ url: USERS_URL }) }),
+    getUser: builder.query({ query(id) { return \`\${USERS_URL}/\${id}\`; } }),
+    uploadAvatar: builder.mutation({ query: ({ id, form }) => ({ url: USERS_URL + '/' + id + '/avatar', method: 'PUT', body: form }) }),
+  }),
+});
+export const { useLoginMutation, useGetUsersQuery } = usersApiSlice;
+`,
+    });
+    const calls = rtk.manifest.apiCalls.filter((c) => c.callers);
+    const byHook = Object.fromEntries(calls.map((c) => [c.callers![0], c]));
+    const routeId = (method: string, path: string) =>
+      rtk.manifest.routes.find((r) => r.method === method && r.path === path)?.id;
+    expect(byHook.useLoginMutation).toMatchObject({
+      method: 'POST',
+      path: '/api/users/login',
+      partial: false,
+      routeId: routeId('POST', '/api/users/login'),
+    });
+    expect(byHook.useGetUsersQuery).toMatchObject({
+      method: 'GET',
+      routeId: routeId('GET', '/api/users'),
+      callers: ['useGetUsersQuery', 'useLazyGetUsersQuery'],
+    });
+    expect(byHook.useGetUserQuery?.routeId).toBe(routeId('GET', '/api/users/:id'));
+    expect(byHook.useUploadAvatarMutation?.routeId).toBe(routeId('PUT', '/api/users/:id/avatar'));
+  });
+
   it('discovers env vars with types, scope and documentation', () => {
     const env = Object.fromEntries(m.envVars.map((e) => [e.key, e]));
     expect(env.MONGO_URI).toMatchObject({ inferredType: 'mongo_uri', documented: true });
