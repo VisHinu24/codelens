@@ -367,7 +367,8 @@ function Members({ id }: { id: string }) {
       <div>
         <h2 className="text-lg font-medium">Members</h2>
         <p className="mt-1 text-[13px] text-fg-2">
-          Evaluators see only the cohorts they belong to. Admins see every cohort
+          Evaluators see only the cohorts they belong to. Admins see every cohort. Add an evaluator
+          by the email they sign in with; someone invited appears here after their first sign-in
         </p>
       </div>
       <form
@@ -425,6 +426,11 @@ export function CohortPage() {
   const [adding, setAdding] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
   const me = useAuth();
+  // Shared with the Members panel, so the button shows the count before it opens.
+  const members = useQuery({
+    queryKey: ['cohort-members', id],
+    queryFn: () => api<{ items: Member[] }>(`/cohorts/${id}/members`),
+  });
   const client = useQueryClient();
   const destroy = useMutation({
     mutationFn: () => api(`/cohorts/${id}`, { method: 'DELETE' }),
@@ -536,6 +542,9 @@ export function CohortPage() {
           <Button aria-expanded={showMembers} onClick={() => setShowMembers((v) => !v)}>
             <Users size={16} strokeWidth={1.5} />
             Members
+            {members.data && (
+              <span className="font-mono text-xs text-fg-3">{members.data.items.length}</span>
+            )}
           </Button>
           <Button variant="primary" onClick={() => setAdding((v) => !v)}>
             <Plus size={16} strokeWidth={1.5} />

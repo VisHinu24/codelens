@@ -121,7 +121,13 @@ export function orgRouter(deps: { prisma: PrismaClient; storage: Storage }) {
       where: { email: { equals: email, mode: 'insensitive' } },
     });
     if (existing && !existing.removedAt) {
-      throw new HttpError(409, 'already_user', 'This email already has a CodeLens account');
+      throw new HttpError(
+        409,
+        'already_user',
+        existing.orgId === currentOrg()
+          ? `This email already has an account here (${existing.role}). Add them to a cohort from its Members panel`
+          : 'This email has an account in another organisation. An account belongs to one organisation',
+      );
     }
     const [invite] = await prisma.$transaction([
       prisma.invite.create({

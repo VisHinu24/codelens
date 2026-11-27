@@ -89,7 +89,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await prisma.organization.delete({ where: { id: orgId } });
+  await prisma.organization.deleteMany({ where: { id: { in: [orgId, `${orgId}_elsewhere`] } } });
   await queue.close();
   storage.destroy();
 });
@@ -142,6 +142,39 @@ describe('evaluators', () => {
     const bobId = members.find((m: { email: string }) => m.email === email('bob')).id;
     await alice.delete(`/cohorts/${cohortId}/members/${bobId}`).expect(204);
     await bob.get(`/evaluations/${inCohort}`).expect(404);
+  });
+
+  it('says why someone cannot be added to a cohort', async () => {
+    const add = (who: string) =>
+      alice.post(`/cohorts/${cohortId}/members`).send({ email: email(who) });
+
+    await userIn(orgId, 'student', email('stella'));
+    expect((await add('stella').expect(409)).body.error).toBe('not_staff');
+
+    await prisma.invite.create({
+      data: {
+        orgId,
+        email: email('ivan'),
+        role: 'evaluator',
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+    });
+    expect((await add('ivan').expect(409)).body.error).toBe('invite_pending');
+
+    const rita = await userIn(orgId, 'evaluator', email('rita'));
+    await prisma.user.update({ where: { email: rita }, data: { removedAt: new Date() } });
+    expect((await add('rita').expect(404)).body.message).toMatch(/removed/);
+
+    expect((await add('nobody').expect(404)).body.message).toMatch(/invite them/);
+
+    // An account in another org: neither the cohort nor an invite can take it, and both say so.
+    await userIn(`${orgId}_elsewhere`, 'evaluator', email('olga'));
+    expect((await add('olga').expect(409)).body.error).toBe('other_org');
+    const invite = await admin
+      .post('/org/invites')
+      .send({ email: email('olga'), role: 'evaluator' })
+      .expect(409);
+    expect(invite.body.message).toMatch(/another organisation/);
   });
 });
 

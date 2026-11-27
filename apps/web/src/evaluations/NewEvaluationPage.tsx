@@ -237,10 +237,35 @@ export function NewEvaluationPage() {
           </div>
         )}
 
+        {/* Not inside Options: a link only joins a cohort when one is picked here. */}
+        {!!cohorts.data?.items.length && (
+          <label className={labelClass} htmlFor="evaluation-cohort">
+            Cohort
+            <select
+              id="evaluation-cohort"
+              value={cohortId}
+              onChange={(e) => setCohortId(e.target.value)}
+              className={fieldClass}
+            >
+              <option value="">None (one-off evaluation)</option>
+              {cohorts.data.items.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <span className="text-xs text-fg-3">
+              {cohortId
+                ? "Appears in this cohort's table and uses its rubric"
+                : 'Not added to any cohort: only you and admins see it'}
+            </span>
+          </label>
+        )}
+
         <details className="group rounded-xl bg-surface ring-1 ring-line ring-inset">
           <summary className="flex list-none items-center justify-between gap-2 px-4 py-3 font-medium [&::-webkit-details-marker]:hidden">
             <span>
-              Options <span className="font-normal text-fg-3">zip, .env, rubric</span>
+              Options <span className="font-normal text-fg-3">name, branch, zip, .env, rubric</span>
             </span>
             <ChevronDown
               size={16}
