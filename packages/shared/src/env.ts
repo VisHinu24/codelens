@@ -31,6 +31,13 @@ export const ServerEnvSchema = z.object({
       )
       .optional(),
   ),
+  /** Wraps the data key of every sealed secret: local (development) or gcp-kms (deployment). */
+  KEY_PROVIDER: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.enum(['local', 'gcp-kms']).optional(),
+  ),
+  /** Cloud KMS key: projects/…/locations/…/keyRings/…/cryptoKeys/…, used with gcp-kms. */
+  GCP_KMS_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().optional()),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 });
 export type ServerEnv = z.infer<typeof ServerEnvSchema>;

@@ -1,7 +1,6 @@
 /**
  * The evaluator's viva page: questions with expected answers and the code they target, a timed
- * session link for the student, the student's answers with AI grades, and overrides. A basic
- * page until the report UI (Phase 14).
+ * session link for the student, the student's answers with AI grades, and overrides.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from '../api';

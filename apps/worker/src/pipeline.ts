@@ -9,6 +9,7 @@
  *    worker crash between "handler done" and "result saved" re-runs the handler.
  */
 import type { Prisma, PrismaClient, Submission } from '@codelens/db';
+import { aiBlockedReason } from './ai-allowed';
 import {
   enqueueStage,
   redisConnection,
@@ -38,6 +39,8 @@ export type StageContext = {
   stage: StageName;
   attempt: number;
   submission: Submission;
+  /** Why AI must not see this submission (org setting, minors), or null. */
+  aiBlocked: string | null;
   keys: ArtefactKeys;
   storage: Storage;
   log: Logger;
@@ -47,6 +50,13 @@ export type StageContext = {
   saveFeatureMap: (features: FeatureRecord[]) => Promise<void>;
   /** Replaces the evaluation's viva questions (M8); its sessions, answers and grades go with them. */
   saveVivaQuestions: (questions: VivaQuestionRecord[]) => Promise<void>;
+  /** Whether the project ran, and the root cause when it didn't (M4). */
+  saveRunResult: (result: 'running' | 'partial' | 'failed', cause: string | null) => Promise<void>;
+  /**
+   * Records the commit a URL submission was cloned at when none was pinned, so the report and
+   * lists say what was graded and later runs of the submission grade the same code (M1).
+   */
+  saveSourceCommit: (commitSha: string) => Promise<void>;
 };
 
 export type VivaQuestionRecord = {
@@ -212,6 +222,7 @@ export async function processStageJob(deps: PipelineDeps, job: Job<EvaluationJob
       stage,
       attempt,
       submission: evaluation.submission,
+      aiBlocked: await aiBlockedReason(deps.prisma, evaluation.submission),
       keys: artefactKeys(evaluation.submission.orgId, evaluationId),
       storage: deps.storage,
       log,
@@ -232,6 +243,22 @@ export async function processStageJob(deps: PipelineDeps, job: Job<EvaluationJob
             })),
           }),
         ]);
+      },
+      saveSourceCommit: async (commitSha) => {
+        // Never replaces a commit the evaluator pinned.
+        await deps.prisma.submission.updateMany({
+          where: { id: evaluation.submission.id, commitSha: null },
+          data: { commitSha },
+        });
+      },
+      saveRunResult: async (result, cause) => {
+        await deps.prisma.evaluation.update({
+          where: { id: evaluationId },
+          data: {
+            runResult: result === 'partial' ? 'partially_running' : result,
+            failureReason: cause?.slice(0, 1000) ?? null,
+          },
+        });
       },
       saveVivaQuestions: async (questions) => {
         await deps.prisma.$transaction([

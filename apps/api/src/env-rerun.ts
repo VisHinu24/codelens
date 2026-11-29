@@ -9,6 +9,7 @@ import {
   artefactKeys,
   modulesOfStages,
   REUSED_ON_ENV_RERUN,
+  type ArtefactKeys,
   type StageStatusMap,
 } from '@codelens/shared';
 
@@ -19,9 +20,56 @@ export const ENV_RERUN_FROM = 'runtime' as const;
 export const canRerunWithEnv = (statuses: StageStatusMap) =>
   REUSED_ON_ENV_RERUN.every((s) => statuses[s]?.status === 'completed');
 
+/**
+ * Copies what the reused stages stored into the re-run's folder, because later stages read it by
+ * their own evaluation's keys. Returns the reused statuses with their artefacts at the new keys.
+ */
+async function copyReusedArtefacts(
+  storage: Storage,
+  reused: StageStatusMap,
+  from: ArtefactKeys,
+  to: ArtefactKeys,
+) {
+  const keys = new Set([
+    from.manifest,
+    from.setupFile('result.json'),
+    from.setupFile('evidence.json'),
+    ...Object.values(reused).flatMap((s) =>
+      s?.status === 'completed' ? Object.values(s.artefacts) : [],
+    ),
+  ]);
+  const copied = new Map<string, string>();
+  await Promise.all(
+    [...keys]
+      .filter((key) => key.startsWith(`${from.root}/`))
+      .map(async (key) => {
+        if (!(await storage.exists(key))) return;
+        copied.set(key, await storage.copy(key, `${to.root}${key.slice(from.root.length)}`));
+      }),
+  );
+  return Object.fromEntries(
+    Object.entries(reused).map(([stage, s]) => [
+      stage,
+      s?.status === 'completed'
+        ? {
+            ...s,
+            artefacts: Object.fromEntries(
+              Object.entries(s.artefacts).map(([name, key]) => [name, copied.get(key) ?? key]),
+            ),
+          }
+        : s,
+    ]),
+  ) as StageStatusMap;
+}
+
 export async function createEnvRerun(
   deps: { prisma: PrismaClient; storage: Storage; orgId: string },
-  original: { id: string; submissionId: string; statuses: StageStatusMap },
+  original: {
+    id: string;
+    submissionId: string;
+    rubricId: string | null;
+    statuses: StageStatusMap;
+  },
   sealed: { envSealed?: string; envKeys?: string[] },
 ) {
   const { prisma, storage, orgId } = deps;
@@ -41,6 +89,7 @@ export async function createEnvRerun(
         stage: ENV_RERUN_FROM,
         stageStatuses: reused as Prisma.InputJsonValue,
         rerunOfId: original.id,
+        rubricId: original.rubricId,
       },
     });
     const findings = await tx.finding.findMany({
@@ -56,16 +105,21 @@ export async function createEnvRerun(
     return created;
   });
 
-  // Later stages read these by their own evaluation's keys.
   const from = artefactKeys(orgId, original.id);
   const to = artefactKeys(orgId, rerun.id);
-  for (const [a, b] of [
-    [from.manifest, to.manifest],
-    [from.setupFile('result.json'), to.setupFile('result.json')],
-    [from.setupFile('evidence.json'), to.setupFile('evidence.json')],
-  ] as const) {
-    if (await storage.exists(a)) await storage.putJson(b, await storage.getJson(a));
+  try {
+    const stageStatuses = await copyReusedArtefacts(storage, reused, from, to);
+    await prisma.evaluation.update({
+      where: { id: rerun.id },
+      data: { manifestKey: to.manifest, stageStatuses: stageStatuses as Prisma.InputJsonValue },
+    });
+  } catch (err) {
+    // Nothing is queued yet, so without this the re-run would show as queued forever.
+    await prisma.evaluation.update({
+      where: { id: rerun.id },
+      data: { status: 'failed', finishedAt: new Date() },
+    });
+    throw err;
   }
-  await prisma.evaluation.update({ where: { id: rerun.id }, data: { manifestKey: to.manifest } });
   return rerun;
 }

@@ -16,6 +16,9 @@ export const STAGES = [
 export const StageNameSchema = z.enum(STAGES);
 export type StageName = z.infer<typeof StageNameSchema>;
 
+/** Start of the reason every later stage is skipped with when ingest finds an unsupported stack. */
+export const UNSUPPORTED_STACK_REASON = 'Project is not supported in V1: ';
+
 /** Findings modules each stage writes (stages not built yet write none). */
 export const STAGE_MODULES: Readonly<Partial<Record<StageName, readonly PipelineModule[]>>> = {
   ingest: ['M1'],

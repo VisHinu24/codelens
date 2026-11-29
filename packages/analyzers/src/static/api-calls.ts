@@ -11,10 +11,14 @@ const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', '
 
 type Pattern = { path: string; partial: boolean };
 
-/** Turns a URL expression into a path pattern. Unknown leading parts (base URLs) are dropped. */
+/**
+ * Turns a URL expression into a path pattern. Unknown leading parts (base URLs) are dropped.
+ * `relative`: a path without a leading slash is still a URL (RTK Query's `query: () => 'posts'`).
+ */
 export function urlPattern(
   n: t.Node | null | undefined,
   consts: Map<string, string>,
+  relative = false,
 ): Pattern | null {
   if (!n) return null;
   const parts: Array<string | null> = [];
@@ -43,7 +47,8 @@ export function urlPattern(
   }
   if (!parts.length) return null;
   let text = parts.map((p) => (p === null ? ':param' : p)).join('');
-  if (!/^(https?:\/\/|\/)/.test(text) && !partial && !text.startsWith('api')) return null; // not a URL
+  if (!/^(https?:\/\/|\/)/.test(text) && !partial && !text.startsWith('api') && !relative)
+    return null; // not a URL
   text = text.replace(/^https?:\/\/[^/]+/, '').replace(/[?#].*$/, '');
   // ":param" glued to text (e.g. "/users/:param:param") or mid-segment dynamic → one param segment
   const path = joinPaths(
@@ -104,6 +109,156 @@ export function matchRoute(
     return tail.every((s, i) => segMatch(s, call[i]!)) && (partial || call.length >= 2);
   });
   return suffix.sort((a, b) => score(a) - score(b))[0] ?? null;
+}
+
+/** A file's string constants plus the ones it imports by name (`USERS_URL` from constants.js). */
+function constsWithImports(index: ModuleIndex, file: string): Map<string, string> {
+  const mod = index.modules.get(file)!;
+  const out = new Map(mod.consts);
+  for (const [local, b] of mod.imports) {
+    if (out.has(local) || b.imported === '*' || b.imported === 'default') continue;
+    const target = index.resolve(file, b.source);
+    const found = target ? index.findExport(target, b.imported) : null;
+    const value = found
+      ? index.modules.get(found.file)?.consts.get(found.entry.local ?? found.name)
+      : undefined;
+    if (value !== undefined) out.set(local, value);
+  }
+  return out;
+}
+
+const RTK_KINDS = new Set(['query', 'mutation']);
+const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** What an RTK Query endpoint's `query` option returns: a URL, or `{ url, method }`. */
+function rtkRequest(def: t.ObjectExpression): { url: t.Node; method: t.Node | null } | null {
+  const q = def.properties.find(
+    (p): p is t.ObjectProperty | t.ObjectMethod =>
+      (p.type === 'ObjectProperty' || p.type === 'ObjectMethod') && keyName(p.key) === 'query',
+  );
+  if (!q) return null;
+  const fn = q.type === 'ObjectMethod' ? q : unwrap(q.value as t.Node);
+  if (
+    fn.type !== 'ArrowFunctionExpression' &&
+    fn.type !== 'FunctionExpression' &&
+    fn.type !== 'ObjectMethod'
+  )
+    return null;
+  let ret: t.Node | null = null;
+  if (fn.body.type === 'BlockStatement') {
+    const r = fn.body.body.find((s): s is t.ReturnStatement => s.type === 'ReturnStatement');
+    ret = r?.argument ?? null;
+  } else ret = fn.body;
+  if (!ret) return null;
+  const r = unwrap(ret);
+  if (r.type !== 'ObjectExpression') return { url: r, method: null };
+  const prop = (k: string) =>
+    (
+      r.properties.find((p) => p.type === 'ObjectProperty' && keyName(p.key) === k) as
+        t.ObjectProperty | undefined
+    )?.value as t.Node | undefined;
+  const url = prop('url');
+  return url ? { url, method: prop('method') ?? null } : null;
+}
+
+/**
+ * RTK Query endpoints (`endpoints: (builder) => ({ login: builder.mutation({ query }) })`), each
+ * an API call made through the hooks RTK generates (`useLoginMutation`), so pages that use a
+ * hook reach its route. The base is the project's `fetchBaseQuery({ baseUrl })` when it has one.
+ */
+function extractRtkCalls(
+  index: ModuleIndex,
+  files: string[],
+  routes: Route[],
+  calls: Map<string, ApiCall>,
+) {
+  const bases = new Set<string>();
+  let unknownBase = false;
+  for (const file of files) {
+    const mod = index.modules.get(file);
+    if (!mod) continue;
+    walk(mod.ast.program, (n) => {
+      if (n.type !== 'CallExpression') return;
+      const name = memberPath(unwrap(n.callee))?.split('.').pop();
+      const cfg = n.arguments[0] ? unwrap(n.arguments[0] as t.Node) : null;
+      if (name !== 'fetchBaseQuery' || cfg?.type !== 'ObjectExpression') return;
+      const v = (
+        cfg.properties.find((p) => p.type === 'ObjectProperty' && keyName(p.key) === 'baseUrl') as
+          t.ObjectProperty | undefined
+      )?.value as t.Node | undefined;
+      if (!v) return;
+      const consts = constsWithImports(index, file);
+      if (stringValue(v, consts) === '') bases.add('');
+      else {
+        const pat = urlPattern(v, consts);
+        if (pat && !pat.partial) bases.add(pat.path === '/' ? '' : pat.path);
+        else unknownBase = true;
+      }
+    });
+  }
+  const base: Pattern =
+    bases.size <= 1 && !unknownBase
+      ? { path: [...bases][0] ?? '', partial: false }
+      : { path: '', partial: true };
+
+  for (const file of files) {
+    const mod = index.modules.get(file);
+    if (!mod) continue;
+    let consts: Map<string, string> | null = null;
+    walk(mod.ast.program, (n) => {
+      if (n.type !== 'ObjectProperty' || keyName(n.key) !== 'endpoints') return;
+      const fn = unwrap(n.value as t.Node);
+      if (fn.type !== 'ArrowFunctionExpression' && fn.type !== 'FunctionExpression') return;
+      const builder = fn.params[0];
+      if (builder?.type !== 'Identifier') return;
+      walk(fn.body, (e) => {
+        if (e.type !== 'ObjectProperty') return;
+        const endpoint = keyName(e.key);
+        const call = unwrap(e.value as t.Node);
+        if (!endpoint || call.type !== 'CallExpression') return;
+        const callee = unwrap(call.callee);
+        if (
+          callee.type !== 'MemberExpression' ||
+          callee.computed ||
+          callee.property.type !== 'Identifier' ||
+          !RTK_KINDS.has(callee.property.name) ||
+          unwrap(callee.object).type !== 'Identifier' ||
+          (unwrap(callee.object) as t.Identifier).name !== builder.name
+        )
+          return;
+        const def = call.arguments[0] ? unwrap(call.arguments[0] as t.Node) : null;
+        const req = def?.type === 'ObjectExpression' ? rtkRequest(def) : null;
+        if (!req) return;
+        consts ??= constsWithImports(index, file);
+        const pat = urlPattern(req.url, consts, true);
+        if (!pat) return;
+        const kind = callee.property.name;
+        const declared = req.method ? stringValue(req.method, consts) : null;
+        // RTK sends GET unless told otherwise; a mutation with a dynamic method is almost never one.
+        const method = (
+          declared ?? (req.method && kind === 'mutation' ? 'POST' : 'GET')
+        ).toUpperCase() as ApiCall['method'];
+        if (!HTTP_METHODS.has(method.toLowerCase())) return;
+        const path = joinPaths(base.path, pat.path);
+        const partial = pat.partial || base.partial;
+        const route = matchRoute(method, path, partial, routes);
+        const hook = capitalise(endpoint);
+        const callers =
+          kind === 'query' ? [`use${hook}Query`, `useLazy${hook}Query`] : [`use${hook}Mutation`];
+        const id = stableId('c', method, path, file, lineOf(call));
+        calls.set(id, {
+          id,
+          method,
+          path,
+          partial,
+          location: { file, line: lineOf(call) },
+          routeId: route?.id ?? null,
+          callers,
+        });
+      });
+      return 'skip';
+    });
+  }
 }
 
 export function extractApiCalls(index: ModuleIndex, files: string[], routes: Route[]): ApiCall[] {
@@ -214,5 +369,6 @@ export function extractApiCalls(index: ModuleIndex, files: string[], routes: Rou
       });
     });
   }
+  extractRtkCalls(index, files, routes, calls);
   return [...calls.values()];
 }

@@ -10,3 +10,8 @@ export * from './env';
 export * from './api';
 export * from './findings-builder';
 export * from './viva';
+export * from './report';
+export * from './cohort';
+export * from './auth';
+export * from './policy';
+export * from './org';

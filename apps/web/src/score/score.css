@@ -1,242 +1,246 @@
-/* Score page; colours and base controls come from viva.css. */
-:root {
-  --ok: #1f7a3a;
-  --good: #2557d6;
-  --avg: #a35f00;
-  --low: #b42318;
-  --flag-bg: #fdecea;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ok: #6fd08c;
-    --good: #7aa2ff;
-    --avg: #f0b35a;
-    --low: #ff8a7a;
-    --flag-bg: #3a1d1a;
+/* Score page; base controls come from viva.css. */
+.legacy-page {
+  .score {
+    max-width: 960px;
+    margin: 16px 0 0;
   }
-}
-.score {
-  max-width: 900px;
-  margin: 32px auto;
-  padding: 0 16px;
-}
-.score h1 {
-  font-size: 1.4rem;
-  margin: 0 0 4px;
-}
-.score h2 {
-  font-size: 1.1rem;
-  margin: 0 0 6px;
-}
-.score-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.total {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.total-num {
-  font-size: 2.6rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-.band {
-  padding: 2px 10px;
-  border-radius: 12px;
-  font-weight: 600;
-  border: 1px solid currentColor;
-}
-.band-excellent {
-  color: var(--ok);
-}
-.band-good {
-  color: var(--good);
-}
-.band-average {
-  color: var(--avg);
-}
-.band-needs_work {
-  color: var(--low);
-}
-.redflags {
-  margin: 16px 0;
-  padding: 12px 16px;
-  border-radius: 8px;
-  background: var(--flag-bg);
-  color: var(--low);
-  border: 1px solid var(--low);
-}
-.redflags ul {
-  margin: 6px 0 0;
-  padding-left: 1.2em;
-}
-.categories {
-  display: grid;
-  gap: 12px;
-  margin: 20px 0;
-}
-.card {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 12px 16px;
-}
-.card.excluded {
-  opacity: 0.75;
-  border-style: dashed;
-}
-.card-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.card-head h3 {
-  font-size: 1rem;
-  margin: 0;
-}
-.card-score {
-  margin-left: auto;
-  font-variant-numeric: tabular-nums;
-}
-.tag.ai {
-  background: var(--what_if);
-}
-.tag.evaluator {
-  background: var(--what);
-}
-.tag {
-  font-size: 0.8rem;
-}
-.bar {
-  height: 6px;
-  margin: 8px 0;
-  border-radius: 3px;
-  background: var(--panel);
-  overflow: hidden;
-}
-.bar span {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-}
-.gate,
-.override {
-  margin: 6px 0;
-  font-size: 0.92rem;
-}
-.gate {
-  color: var(--avg);
-}
-.override {
-  color: var(--accent);
-}
-.row {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  align-items: center;
-}
-button.link {
-  border: none;
-  background: none;
-  padding: 2px 0;
-  color: var(--accent);
-}
-button.secondary {
-  background: none;
-}
-.override-form {
-  display: flex;
-  gap: 8px;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  margin: 8px 0;
-}
-.override-form label {
-  display: flex;
-  flex-direction: column;
-  font-size: 0.85rem;
-  gap: 2px;
-}
-.override-form .grow {
-  flex: 1;
-  min-width: 200px;
-}
-.details {
-  margin-top: 8px;
-  font-size: 0.92rem;
-}
-.details table {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 8px 0;
-}
-.details td {
-  padding: 4px 6px;
-  border-top: 1px solid var(--line);
-  vertical-align: top;
-}
-.details td.num {
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.details tr.deduction td:first-child {
-  color: var(--low);
-}
-.metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-}
-.evidence {
-  margin: 4px 0 0;
-  padding-left: 1.2em;
-}
-.evidence code {
-  font-size: 0.8rem;
-  overflow-wrap: anywhere;
-}
-.sev {
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  padding: 0 6px;
-  border-radius: 8px;
-  background: var(--panel);
-}
-.sev.critical,
-.sev.high {
-  color: var(--low);
-}
-.sev.medium {
-  color: var(--avg);
-}
-.panel {
-  margin: 20px 0;
-  padding: 12px 16px;
-  border-radius: 8px;
-  background: var(--panel);
-}
-.weights {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 8px 16px;
-  margin: 8px 0;
-}
-.weights label {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-.audit {
-  margin: 0;
-  padding-left: 1.2em;
-  font-size: 0.92rem;
+  .score h1 {
+    margin: 0 0 4px;
+    font-size: 24px;
+    line-height: 32px;
+    font-weight: 500;
+  }
+  .score h2 {
+    margin: 0 0 8px;
+    font-size: 18px;
+    line-height: 28px;
+    font-weight: 500;
+  }
+  .score-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .total {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .total-num {
+    font-size: 40px;
+    line-height: 44px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .total-of {
+    color: var(--fg-3);
+  }
+  .band {
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: var(--raised);
+    color: var(--fg);
+    font-weight: 500;
+  }
+  .redflags {
+    margin: 16px 0;
+    padding: 16px 20px;
+    border-radius: 12px;
+    background: var(--invert);
+    color: var(--on-invert);
+  }
+  .redflags ul {
+    margin: 8px 0 0;
+    padding-left: 20px;
+  }
+  .categories {
+    display: grid;
+    gap: 12px;
+    margin: 24px 0;
+  }
+  .card {
+    min-width: 0;
+    padding: 20px;
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .card.excluded {
+    background: transparent;
+    color: var(--fg-2);
+  }
+  .card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .card-head h3 {
+    margin: 0;
+    font-size: 16px;
+    line-height: 24px;
+    font-weight: 500;
+  }
+  .card-score {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+  }
+  .card-score strong {
+    font-weight: 500;
+  }
+  .bar {
+    height: 8px;
+    margin: 12px 0;
+    border-radius: 4px;
+    background: var(--track);
+    overflow: hidden;
+  }
+  .bar span {
+    display: block;
+    height: 100%;
+    background: var(--earned);
+  }
+  .gate {
+    margin: 8px 0;
+    font-weight: 500;
+  }
+  .override {
+    margin: 8px 0;
+    color: var(--fg-2);
+    overflow-wrap: anywhere;
+  }
+  button.link {
+    height: 32px;
+    padding: 0 8px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--fg-2);
+    font-weight: 400;
+  }
+  .card .row {
+    margin-left: -8px;
+  }
+  button.link:hover {
+    background: var(--raised);
+    color: var(--fg);
+  }
+  .override-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px;
+    margin: 12px 0;
+  }
+  .override-form label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--fg-3);
+    font-size: 12px;
+  }
+  .override-form input {
+    color: var(--fg);
+    font-size: 14px;
+  }
+  .override-form .grow {
+    flex: 1;
+    min-width: 200px;
+  }
+  .details {
+    margin-top: 12px;
+    color: var(--fg-2);
+    overflow-wrap: anywhere;
+  }
+  .details strong {
+    color: var(--fg);
+    font-weight: 500;
+  }
+  .details table {
+    width: 100%;
+    margin: 12px 0;
+    border-collapse: collapse;
+  }
+  .details td {
+    padding: 8px 12px 8px 0;
+    border-top: 1px solid var(--line);
+    vertical-align: top;
+  }
+  .details td.num {
+    color: var(--fg);
+    font-family: 'Geist Mono Variable', ui-monospace, Consolas, monospace;
+    font-size: 12px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .details tr.deduction td:first-child {
+    color: var(--fg);
+  }
+  .metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+  }
+  .evidence {
+    margin: 4px 0 0;
+    padding-left: 20px;
+  }
+  .evidence code {
+    overflow-wrap: anywhere;
+  }
+  .sev {
+    display: inline-block;
+    padding: 0 8px;
+    border-radius: 4px;
+    background: var(--raised);
+    color: var(--fg-2);
+    font-size: 12px;
+  }
+  .sev::first-letter {
+    text-transform: uppercase;
+  }
+  .sev.critical,
+  .sev.high {
+    background: var(--invert);
+    color: var(--on-invert);
+  }
+  .score .panel {
+    margin: 12px 0;
+  }
+  .weights {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 8px 24px;
+    margin: 12px 0;
+  }
+  .weights label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .audit {
+    margin: 0;
+    padding-left: 20px;
+    color: var(--fg-2);
+    overflow-wrap: anywhere;
+  }
+
+  @media (max-width: 639px) {
+    .details tr {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      border-top: 1px solid var(--line);
+      padding: 8px 0;
+    }
+    .details td {
+      padding: 0;
+      border-top: 0;
+    }
+    .details td.muted {
+      grid-column: 1 / -1;
+    }
+  }
 }

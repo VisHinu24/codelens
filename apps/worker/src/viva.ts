@@ -25,6 +25,7 @@ import {
 import type { Understanding } from '@codelens/understanding';
 import { generateViva, gradeAnswers, majorVersions } from '@codelens/viva';
 import { UnrecoverableError, Worker } from 'bullmq';
+import { aiBlockedReason } from './ai-allowed';
 import { aiSession, readOptional, readSources, readStaticOutputs, usageOf } from './ai-session';
 import type { StageHandler } from './pipeline';
 import { loadProject } from './source';
@@ -37,6 +38,7 @@ export function createVivaStage(opts: {
 }): StageHandler {
   return async (ctx) => {
     if (opts.ai.provider === 'none') return { status: 'skipped', reason: opts.ai.reason };
+    if (ctx.aiBlocked) return { status: 'skipped', reason: ctx.aiBlocked };
     const manifest = ProjectManifestSchema.parse(await ctx.storage.getJson(ctx.keys.manifest));
     const { tree } = await loadProject(ctx, opts.workRoot, manifest);
     const { lineCounts, texts, contentHash } = await readSources(tree);
@@ -151,6 +153,8 @@ export async function processVivaGradingJob(
     log.warn({ reason }, 'viva grading failed');
   };
   if (deps.ai.provider === 'none') return fail(deps.ai.reason);
+  const blocked = await aiBlockedReason(deps.prisma, session.evaluation.submission);
+  if (blocked) return fail(blocked);
 
   const { evaluation } = session;
   const questions = await deps.prisma.vivaQuestion.findMany({

@@ -1,7 +1,9 @@
 import {
   QUEUE_NAMES,
+  REPORTS_QUEUE,
   VIVA_GRADING_QUEUE,
   type EvaluationJob,
+  type ReportsJob,
   type StageName,
   type VivaGradingJob,
 } from '@codelens/shared';
@@ -75,6 +77,24 @@ export function createVivaGradingQueue({ redisUrl, prefix, attempts = 3 }: Queue
   });
 }
 export type VivaGradingQueue = ReturnType<typeof createVivaGradingQueue>;
+
+/** PDFs, cohort re-scores and webhook deliveries. */
+export function createReportsQueue({ redisUrl, prefix, attempts = 3 }: QueueOptions) {
+  return new Queue<ReportsJob, void, ReportsJob['kind']>(REPORTS_QUEUE, {
+    connection: redisConnection(redisUrl),
+    prefix,
+    defaultJobOptions: {
+      attempts,
+      backoff: { type: 'exponential', delay: 5_000 },
+      removeOnComplete: { age: 24 * 3600, count: 2000 },
+      removeOnFail: { age: 7 * 24 * 3600 },
+    },
+  });
+}
+export type ReportsQueue = ReturnType<typeof createReportsQueue>;
+
+export const enqueueReportsJob = (queue: ReportsQueue, job: ReportsJob) =>
+  queue.add(job.kind, job, job.kind === 'webhook' ? { attempts: 5 } : {});
 
 /** Queues grading for a session; a finished or failed earlier job for it is replaced. */
 export async function enqueueVivaGrading(queue: VivaGradingQueue, job: VivaGradingJob) {

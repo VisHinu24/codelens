@@ -20,7 +20,7 @@ import { createPipelineWorker, type StageHandlers } from '@codelens/worker/pipel
 import { stubHandlers } from '@codelens/worker/stages';
 import { processVivaGradingJob } from '@codelens/worker/viva';
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
+import { signedIn } from './session';
 import { afterAll, describe, expect, it } from 'vitest';
 
 const env = parseEnv(ServerEnvSchema, process.env);
@@ -61,6 +61,7 @@ const worker = createPipelineWorker({
   concurrency: 4,
 });
 const app = createApp({ prisma, queue, vivaQueue, storage, logger, orgId: env.DEFAULT_ORG_ID });
+const api = await signedIn(app);
 
 const submissionIds: string[] = [];
 afterAll(async () => {
@@ -75,13 +76,13 @@ afterAll(async () => {
 });
 
 async function evaluated() {
-  const res = await request(app)
+  const res = await api
     .post('/evaluations')
     .send({ repoUrl: 'https://github.com/acme/shop', submitterName: 'Viva Student' });
   submissionIds.push(res.body.submissionId);
   const id = res.body.id as string;
   for (let i = 0; i < 200; i++) {
-    const r = await request(app).get(`/evaluations/${id}`);
+    const r = await api.get(`/evaluations/${id}`);
     if (r.body.status === 'completed') return id;
     await new Promise((x) => setTimeout(x, 150));
   }
@@ -109,7 +110,7 @@ const aiConfig = {
 describe('live viva', () => {
   it('runs a timed viva: answers, submit, AI grades, evaluator override', async () => {
     const id = await evaluated();
-    const ev = await request(app).get(`/evaluations/${id}/viva`);
+    const ev = await api.get(`/evaluations/${id}/viva`);
     expect(ev.status).toBe(200);
     expect(ev.body.questions.map((q: { kind: string }) => q.kind)).toEqual([
       'what',
@@ -119,7 +120,7 @@ describe('live viva', () => {
     expect(ev.body.questions[0].expectedAnswer).toContain('JWT_SECRET');
     expect(ev.body.session).toBeNull();
 
-    const created = await request(app)
+    const created = await api
       .post(`/evaluations/${id}/viva/sessions`)
       .send({ timeLimitMinutes: 20 });
     expect(created.status).toBe(201);
@@ -128,19 +129,17 @@ describe('live viva', () => {
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     // Only the hash is stored.
     expect(await prisma.vivaSession.count({ where: { tokenHash: token } })).toBe(0);
-    expect((await request(app).post(`/evaluations/${id}/viva/sessions`).send({})).status).toBe(409);
+    expect((await api.post(`/evaluations/${id}/viva/sessions`).send({})).status).toBe(409);
 
     // Before start: no questions shown.
-    const before = await request(app).get(`/viva/${token}`);
+    const before = await api.get(`/viva/${token}`);
     expect(before.body).toMatchObject({ status: 'created', questionCount: 3 });
     expect(before.body.questions).toBeUndefined();
-    expect((await request(app).put(`/viva/${token}/answers`).send({ answers: {} })).status).toBe(
-      409,
-    );
+    expect((await api.put(`/viva/${token}/answers`).send({ answers: {} })).status).toBe(409);
 
-    const start = await request(app).post(`/viva/${token}/start`);
+    const start = await api.post(`/viva/${token}/start`);
     expect(start.body.status).toBe('open');
-    const open = await request(app).get(`/viva/${token}`);
+    const open = await api.get(`/viva/${token}`);
     const qs = open.body.questions as Array<Record<string, unknown>>;
     expect(qs).toHaveLength(3);
     // The student never sees expected answers or code.
@@ -154,24 +153,20 @@ describe('live viva', () => {
     });
 
     const [q1, q2, q3] = qs.map((q) => q.id as string);
-    const saved = await request(app)
-      .put(`/viva/${token}/answers`)
-      .send({
-        answers: { [q1!]: 'It verifies the Bearer token with JWT_SECRET.', [q2!]: 'draft' },
-      });
+    const saved = await api.put(`/viva/${token}/answers`).send({
+      answers: { [q1!]: 'It verifies the Bearer token with JWT_SECRET.', [q2!]: 'draft' },
+    });
     expect(saved.body.saved).toBe(2);
-    const bad = await request(app)
+    const bad = await api
       .put(`/viva/${token}/answers`)
       .send({ answers: { ckxxxxxxxxxxxxxxxxxxxxxxx: 'x' } });
     expect(bad.status).toBe(400);
 
-    const sub = await request(app)
+    const sub = await api
       .post(`/viva/${token}/submit`)
       .send({ answers: { [q2!]: 'Hooks run on every save.' } });
     expect(sub.body.status).toBe('submitted');
-    expect((await request(app).put(`/viva/${token}/answers`).send({ answers: {} })).status).toBe(
-      409,
-    );
+    expect((await api.put(`/viva/${token}/answers`).send({ answers: {} })).status).toBe(409);
     const session = await prisma.vivaSession.findFirstOrThrow({ where: { evaluationId: id } });
     expect(await vivaQueue.getJob(session.id)).toBeDefined();
 
@@ -181,7 +176,7 @@ describe('live viva', () => {
       { sessionId: session.id, orgId: env.DEFAULT_ORG_ID },
       { finalAttempt: true },
     );
-    const graded = await request(app).get(`/evaluations/${id}/viva`);
+    const graded = await api.get(`/evaluations/${id}/viva`);
     expect(graded.body.session.status).toBe('graded');
     expect(
       graded.body.questions.map((q: { grade: number; ai: { verdict: string } }) => [
@@ -201,57 +196,71 @@ describe('live viva', () => {
     });
 
     // Override q2; a re-grade keeps it; removing it brings the AI grade back.
-    const ov = await request(app)
+    const ov = await api
       .patch(`/evaluations/${id}/viva/questions/${q2}`)
       .send({ grade: 0.7, note: 'Explained it well in person' });
     expect(ov.body).toMatchObject({ grade: 0.7, aiGrade: 0.2, overrideGrade: 0.7 });
-    expect(
-      (await request(app).post(`/evaluations/${id}/viva/sessions/${session.id}/grade`)).status,
-    ).toBe(202);
+    expect((await api.post(`/evaluations/${id}/viva/sessions/${session.id}/grade`)).status).toBe(
+      202,
+    );
     await processVivaGradingJob(
       { prisma, storage, logger, ai: aiConfig, provider: grader },
       { sessionId: session.id, orgId: env.DEFAULT_ORG_ID },
       { finalAttempt: true },
     );
-    const after = await request(app).get(`/evaluations/${id}/viva`);
+    const after = await api.get(`/evaluations/${id}/viva`);
     expect(after.body.questions[1]).toMatchObject({
       grade: 0.7,
       override: { grade: 0.7, note: 'Explained it well in person' },
     });
     expect(after.body.score.percent).toBe(53.3);
-    await request(app).patch(`/evaluations/${id}/viva/questions/${q2}`).send({ grade: null });
+    await api.patch(`/evaluations/${id}/viva/questions/${q2}`).send({ grade: null });
     expect((await prisma.vivaQuestion.findUniqueOrThrow({ where: { id: q2! } })).grade).toBe(0.2);
+    // Both changes to the Understanding score are audited, in order.
+    const audit = await prisma.auditLog.findMany({
+      where: { evaluationId: id, action: { startsWith: 'viva.' } },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(audit.map((a) => a.action)).toEqual([
+      'viva.grade_override',
+      'viva.grade_override_removed',
+    ]);
+    expect(audit[0]).toMatchObject({
+      note: 'Explained it well in person',
+      after: { grade: 0.7 },
+      subject: { evaluationId: id },
+    });
     expect(q3).toBeDefined();
   });
 
   it('submits a session whose time ran out, and refuses expired or replaced links', async () => {
     const id = await evaluated();
-    const first = await request(app).post(`/evaluations/${id}/viva/sessions`).send({});
+    const first = await api.post(`/evaluations/${id}/viva/sessions`).send({});
     const t1 = first.body.token as string;
-    await request(app).post(`/viva/${t1}/start`);
+    await api.post(`/viva/${t1}/start`);
     // Time runs out (past the deadline and the 30 s grace).
     await prisma.vivaSession.update({
       where: { id: first.body.id },
       data: { deadlineAt: new Date(Date.now() - 31_000) },
     });
-    const late = await request(app).get(`/viva/${t1}`);
+    const late = await api.get(`/viva/${t1}`);
     expect(late.body.status).toBe('submitted');
     expect(late.body.questions).toBeUndefined();
-    expect((await request(app).put(`/viva/${t1}/answers`).send({ answers: {} })).status).toBe(409);
+    expect((await api.put(`/viva/${t1}/answers`).send({ answers: {} })).status).toBe(409);
 
     // Replacing cancels the old link.
-    const second = await request(app)
+    const second = await api
       .post(`/evaluations/${id}/viva/sessions`)
       .send({ replace: true, timeLimitMinutes: 10 });
     expect(second.status).toBe(201);
-    expect((await request(app).get(`/viva/${t1}`)).status).toBe(404);
+    expect((await api.get(`/viva/${t1}`)).status).toBe(404);
 
     // A link never opened stops working after it expires.
     await prisma.vivaSession.update({
       where: { id: second.body.id },
       data: { expiresAt: new Date(Date.now() - 1000) },
     });
-    expect((await request(app).get(`/viva/${second.body.token}`)).status).toBe(410);
-    expect((await request(app).get('/viva/not-a-token')).status).toBe(400);
+    expect((await api.get(`/viva/${second.body.token}`)).status).toBe(410);
+    expect((await api.get('/viva/not-a-token')).status).toBe(400);
   });
 });

@@ -704,7 +704,7 @@
       "origin": "other",
       "layout": "unsupported",
       "packageManager": "pnpm",
-      "knownIssues": [],
+      "knownIssues": ["Repository no longer on GitHub (not found, 2026-11-24)"],
       "labelledBy": "claude (from file tree + package.json, not run)",
       "notes": "Includes an Expo mobile app"
     },

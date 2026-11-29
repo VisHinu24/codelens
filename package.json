@@ -39,7 +39,13 @@
     "bench:review": "node --env-file-if-exists=.env --import tsx benchmark/review.ts",
     "review:references": "tsx benchmark/references.ts",
     "bench:viva": "node --env-file-if-exists=.env --import tsx benchmark/viva.ts",
-    "bench:scoring": "node --env-file-if-exists=.env --import tsx benchmark/scoring.ts"
+    "bench:scoring": "node --env-file-if-exists=.env --import tsx benchmark/scoring.ts",
+    "bench:report": "node --env-file-if-exists=.env --import tsx benchmark/report.ts",
+    "bench:e2e": "node --env-file-if-exists=.env --import tsx benchmark/e2e.ts",
+    "bench:restore": "node --env-file-if-exists=.env --import tsx benchmark/restore.ts",
+    "bench:export": "node --env-file-if-exists=.env --import tsx benchmark/export.ts",
+    "org:create": "node --env-file-if-exists=.env --import tsx apps/api/src/cli/org-create.ts",
+    "secrets:rewrap": "node --env-file-if-exists=.env --import tsx apps/api/src/cli/secrets-rewrap.ts"
   },
   "devDependencies": {
     "@codelens/ai": "*",

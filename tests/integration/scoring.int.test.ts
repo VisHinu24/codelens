@@ -21,7 +21,7 @@ import { createScoringStage } from '@codelens/worker/scoring';
 import { stubHandlers } from '@codelens/worker/stages';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import request from 'supertest';
+import { signedIn } from './session';
 import { afterAll, describe, expect, it } from 'vitest';
 
 const env = parseEnv(ServerEnvSchema, process.env);
@@ -165,6 +165,7 @@ const worker = createPipelineWorker({
   concurrency: 4,
 });
 const app = createApp({ prisma, queue, vivaQueue, storage, logger, orgId: env.DEFAULT_ORG_ID });
+const api = await signedIn(app);
 
 const submissionIds: string[] = [];
 const rubricIds: string[] = [];
@@ -180,13 +181,13 @@ afterAll(async () => {
 });
 
 async function evaluated() {
-  const res = await request(app)
+  const res = await api
     .post('/evaluations')
     .send({ repoUrl: 'https://github.com/acme/shop', submitterName: 'Score Student' });
   submissionIds.push(res.body.submissionId);
   const id = res.body.id as string;
   for (let i = 0; i < 200; i++) {
-    const r = await request(app).get(`/evaluations/${id}`);
+    const r = await api.get(`/evaluations/${id}`);
     if (r.body.status === 'completed') return id;
     if (r.body.status === 'failed') throw new Error(JSON.stringify(r.body));
     await new Promise((x) => setTimeout(x, 150));
@@ -207,7 +208,7 @@ const cat = (body: { categories: Cat[] }, c: string) =>
 describe('scoring', () => {
   it('scores a run with formula and evidence, and the same inputs score the same', async () => {
     const [a, b] = await Promise.all([evaluated(), evaluated()]);
-    const res = await request(app).get(`/evaluations/${a}/score`);
+    const res = await api.get(`/evaluations/${a}/score`);
     expect(res.status).toBe(200);
     expect(res.body.scored).toBe(true);
     expect(res.body.categories).toHaveLength(6);
@@ -226,10 +227,10 @@ describe('scoring', () => {
     expect(res.body.deterministicShare).toBe(1);
     expect(res.body.total).toBeGreaterThan(70);
 
-    const ev = await request(app).get(`/evaluations/${a}`);
+    const ev = await api.get(`/evaluations/${a}`);
     expect(ev.body.score).toEqual({ total: res.body.total, band: res.body.band, redFlags: 1 });
 
-    const other = await request(app).get(`/evaluations/${b}/score`);
+    const other = await api.get(`/evaluations/${b}/score`);
     expect(other.body.total).toBe(res.body.total);
     expect(other.body.categories.map((c: Cat) => c.raw)).toEqual(
       res.body.categories.map((c: Cat) => c.raw),
@@ -238,7 +239,7 @@ describe('scoring', () => {
 
   it('re-scores with new weights and overrides, without re-running, and audits each change', async () => {
     const id = await evaluated();
-    const start = (await request(app).get(`/evaluations/${id}/score`)).body;
+    const start = (await api.get(`/evaluations/${id}/score`)).body;
 
     const weights = {
       runnability: 25,
@@ -248,41 +249,39 @@ describe('scoring', () => {
       engineering: 10,
       understanding: 10,
     };
-    const bad = await request(app)
+    const bad = await api
       .put(`/evaluations/${id}/score/rubric`)
       .send({ weights: { ...weights, understanding: 200 } });
     expect(bad.status).toBe(400);
-    const tooMuchAi = await request(app)
-      .put(`/evaluations/${id}/score/rubric`)
-      .send({
-        weights: {
-          ...weights,
-          runnability: 0,
-          functionality: 0,
-          architecture: 0,
-          security: 30,
-          engineering: 10,
-          understanding: 50,
-        },
-      });
+    const tooMuchAi = await api.put(`/evaluations/${id}/score/rubric`).send({
+      weights: {
+        ...weights,
+        runnability: 0,
+        functionality: 0,
+        architecture: 0,
+        security: 30,
+        engineering: 10,
+        understanding: 50,
+      },
+    });
     expect(tooMuchAi.status).toBe(400);
     expect(tooMuchAi.body.message).toMatch(/at most 40%/);
 
-    const heavier = await request(app).put(`/evaluations/${id}/score/rubric`).send({ weights });
+    const heavier = await api.put(`/evaluations/${id}/score/rubric`).send({ weights });
     expect(heavier.status).toBe(200);
     rubricIds.push(heavier.body.rubric.id);
     expect(heavier.body.rubric).toMatchObject({ name: 'Custom', custom: true });
     expect(heavier.body.total).toBeLessThan(start.total); // security (60) weighs more now
     expect(cat(heavier.body, 'security').raw).toBe(60); // raw scores unchanged
     // Same weights again: same rubric row.
-    const again = await request(app).put(`/evaluations/${id}/score/rubric`).send({ weights });
+    const again = await api.put(`/evaluations/${id}/score/rubric`).send({ weights });
     expect(again.body.rubric.id).toBe(heavier.body.rubric.id);
 
-    const noNote = await request(app)
+    const noNote = await api
       .put(`/evaluations/${id}/score/categories/functionality`)
       .send({ raw: 20, note: '' });
     expect(noNote.status).toBe(400);
-    const over = await request(app)
+    const over = await api
       .put(`/evaluations/${id}/score/categories/functionality`)
       .send({ raw: 20, note: 'Only the demo route works in class' });
     expect(over.status).toBe(200);
@@ -292,12 +291,12 @@ describe('scoring', () => {
     expect(f.override).toMatchObject({ raw: 20, note: 'Only the demo route works in class' });
     expect(over.body.total).toBeLessThan(heavier.body.total);
 
-    const removed = await request(app)
+    const removed = await api
       .put(`/evaluations/${id}/score/categories/functionality`)
       .send({ raw: null, note: 'Checked again, it works' });
     expect(removed.body.total).toBe(heavier.body.total);
 
-    const reset = await request(app).delete(`/evaluations/${id}/score/rubric`);
+    const reset = await api.delete(`/evaluations/${id}/score/rubric`);
     expect(reset.body.total).toBe(start.total);
     expect(reset.body.rubric).toMatchObject({ name: 'CodeLens default', custom: false });
     expect(reset.body.audit.map((x: { action: string }) => x.action)).toEqual([
@@ -312,11 +311,20 @@ describe('scoring', () => {
       before: { raw: 100, override: null, note: null },
       after: { raw: 100, override: 20 },
     });
+    // Exit gate 3: every score and rubric change names who made it.
+    const admin = await prisma.user.findUniqueOrThrow({ where: { email: 'admin@codelens.local' } });
+    const entries = await prisma.auditLog.findMany({
+      where: { evaluationId: id, action: { startsWith: 'score.' } },
+    });
+    expect(entries.length).toBeGreaterThanOrEqual(4);
+    expect(entries.every((e) => e.actorId === admin.id)).toBe(true);
+    const overridden = await prisma.score.findFirst({ where: { evaluationId: id } });
+    expect(overridden?.overriddenById ?? admin.id).toBe(admin.id);
   });
 
   it('adds the viva once graded, with the weights rescaled back', async () => {
     const id = await evaluated();
-    const start = (await request(app).get(`/evaluations/${id}/score`)).body;
+    const start = (await api.get(`/evaluations/${id}/score`)).body;
     await prisma.vivaQuestion.createMany({
       data: [0.9, 0.3].map((grade, i) => ({
         evaluationId: id,
@@ -342,7 +350,7 @@ describe('scoring', () => {
       },
     });
     await rescore(prisma, id);
-    const res = (await request(app).get(`/evaluations/${id}/score`)).body;
+    const res = (await api.get(`/evaluations/${id}/score`)).body;
     const u = cat(res, 'understanding');
     expect(u).toMatchObject({ included: true, raw: 60, weight: 10 });
     expect(res.excluded).toEqual([]);

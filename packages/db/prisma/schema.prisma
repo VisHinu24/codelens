@@ -83,7 +83,7 @@ enum VivaKind {
   what_if
 }
 
-/// created → open (student started the timer) → submitted → graded (or grading_failed).
+/// created â†’ open (student started the timer) â†’ submitted â†’ graded (or grading_failed).
 /// cancelled when the evaluator replaces it with a new session.
 enum VivaSessionStatus {
   created
@@ -94,18 +94,32 @@ enum VivaSessionStatus {
   cancelled
 }
 
+enum ShareAudience {
+  reviewer
+  student
+}
+
+enum JobStatus {
+  queued
+  running
+  completed
+  failed
+}
+
 model Organization {
-  id          String       @id @default(cuid())
+  id          String            @id @default(cuid())
   name        String
-  plan        String       @default("free")
-  settings    Json         @default("{}")
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  plan        String            @default("free")
+  settings    Json              @default("{}")
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
   users       User[]
   cohorts     Cohort[]
   rubrics     Rubric[]
   submissions Submission[]
   auditLogs   AuditLog[]
+  webhooks    WebhookEndpoint[]
+  invites     Invite[]
 }
 
 model User {
@@ -119,8 +133,62 @@ model User {
   scoreOverrides Score[]
   vivaOverrides  VivaQuestion[]
   auditLogs      AuditLog[]
+  /// Set when an admin removes the user: they can't sign in, and audit entries keep their name.
+  removedAt      DateTime?
+  /// Google's subject id: the identity after the first sign-in. A changed email doesn't move it.
+  googleSub      String?        @unique
+  sessions       Session[]
+  invitesSent    Invite[]       @relation("InvitesSent")
+  cohorts        CohortMember[]
+  submissions    Submission[]   @relation("SubmissionsCreated")
 
   @@index([orgId])
+}
+
+/// A signed-in browser. Only the token's hash is stored; revoked on sign-out or role change.
+model Session {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  ip         String?
+  userAgent  String?
+
+  @@index([userId])
+}
+
+/// Lets one email sign in with Google and join an org with a role.
+model Invite {
+  id          String       @id @default(cuid())
+  orgId       String
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  email       String
+  role        UserRole
+  invitedById String?
+  invitedBy   User?        @relation("InvitesSent", fields: [invitedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime     @default(now())
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+
+  @@index([orgId])
+  @@index([email])
+}
+
+/// Evaluators see the cohorts they belong to.
+model CohortMember {
+  cohortId  String
+  cohort    Cohort   @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([cohortId, userId])
+  @@index([userId])
 }
 
 /// Default CodeLens rubric + per-org custom rubrics. Weights: { [ScoreCategory]: number }.
@@ -142,15 +210,19 @@ model Rubric {
 
 /// A class, hackathon or hiring round.
 model Cohort {
-  id          String       @id @default(cuid())
-  orgId       String
-  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  name        String
-  rubricId    String?
-  rubric      Rubric?      @relation(fields: [rubricId], references: [id], onDelete: SetNull)
-  deadline    DateTime?
-  createdAt   DateTime     @default(now())
-  submissions Submission[]
+  id             String          @id @default(cuid())
+  orgId          String
+  org            Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name           String
+  rubricId       String?
+  rubric         Rubric?         @relation(fields: [rubricId], references: [id], onDelete: SetNull)
+  deadline       DateTime?
+  /// Some students may be under 18 (DPDP Act): no AI processing for this cohort.
+  includesMinors Boolean         @default(false)
+  createdAt      DateTime        @default(now())
+  submissions    Submission[]
+  rescores       CohortRescore[]
+  members        CohortMember[]
 
   @@index([orgId])
 }
@@ -163,6 +235,8 @@ model Submission {
   cohortId      String?
   cohort        Cohort?          @relation(fields: [cohortId], references: [id], onDelete: SetNull)
   submitterName String
+  /// Email, username or ID number an LMS can match grades on.
+  studentRef    String?
   source        SubmissionSource
   repoUrl       String?
   branch        String?
@@ -173,50 +247,59 @@ model Submission {
   envSealed     String?
   /// Names of those keys only, for the report.
   envKeys       String[]         @default([])
+  /// Who submitted it; evaluators see one-off submissions they created.
+  createdById   String?
+  createdBy     User?            @relation("SubmissionsCreated", fields: [createdById], references: [id], onDelete: SetNull)
   createdAt     DateTime         @default(now())
   evaluations   Evaluation[]
 
   @@index([orgId])
   @@index([cohortId])
+  @@index([cohortId, createdAt])
 }
 
 /// One per run; re-runs create new rows.
 model Evaluation {
-  id            String           @id @default(cuid())
-  submissionId  String
-  submission    Submission       @relation(fields: [submissionId], references: [id], onDelete: Cascade)
-  status        EvaluationStatus @default(queued)
+  id             String           @id @default(cuid())
+  submissionId   String
+  submission     Submission       @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  status         EvaluationStatus @default(queued)
   /// Current StageName from @codelens/shared.
-  stage         String?
+  stage          String?
   /// StageStatusMap from @codelens/shared: per-stage completed / skipped / failed.
-  stageStatuses Json             @default("{}")
-  runResult     RunResult?
+  stageStatuses  Json             @default("{}")
+  runResult      RunResult?
   /// Root-cause category when runResult = failed.
-  failureReason String?
-  manifestKey   String?
-  /// Set on a re-run with new env values: stages 1–3 were reused from this evaluation.
-  rerunOfId     String?
-  startedAt     DateTime?
-  finishedAt    DateTime?
-  createdAt     DateTime         @default(now())
-  findings      Finding[]
-  endpoints     Endpoint[]
-  features      Feature[]
-  scores        Score[]
-  vivaQuestions VivaQuestion[]
-  vivaSessions  VivaSession[]
+  failureReason  String?
+  manifestKey    String?
+  /// Set on a re-run with new env values: stages 1â€“3 were reused from this evaluation.
+  rerunOfId      String?
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  createdAt      DateTime         @default(now())
+  findings       Finding[]
+  endpoints      Endpoint[]
+  features       Feature[]
+  scores         Score[]
+  vivaQuestions  VivaQuestion[]
+  vivaSessions   VivaSession[]
   /// Rubric chosen for this evaluation; null means the cohort's, else the org default, else CodeLens's.
-  rubricId      String?
-  rubric        Rubric?          @relation(fields: [rubricId], references: [id], onDelete: SetNull)
+  rubricId       String?
+  rubric         Rubric?          @relation(fields: [rubricId], references: [id], onDelete: SetNull)
   /// Weighted total (0-100) and band, kept in step with the Score rows (M9).
-  scoreTotal    Float?
-  scoreBand     String?
+  scoreTotal     Float?
+  scoreBand      String?
   /// Rubric snapshot, deterministic share, excluded categories and red flags of the last scoring.
-  scoreSummary  Json?
-  scoredAt      DateTime?
-  auditLogs     AuditLog[]
+  scoreSummary   Json?
+  scoredAt       DateTime?
+  /// When source and source-derived artefacts were removed (retention window or 0).
+  sourcePurgedAt DateTime?
+  auditLogs      AuditLog[]
+  shares         ReportShare[]
+  exports        ReportExport[]
 
   @@index([submissionId])
+  @@index([submissionId, createdAt])
   @@index([status])
 }
 
@@ -287,7 +370,7 @@ model Score {
   included       Boolean       @default(true)
   /// deterministic | ai | evaluator
   source         String        @default("deterministic")
-  /// Weight out of 100 after rescaling, and raw (or override) × weight / 100.
+  /// Weight out of 100 after rescaling, and raw (or override) Ã— weight / 100.
   weight         Float
   weighted       Float
   rubricVersion  Int
@@ -321,7 +404,7 @@ model VivaQuestion {
   code           String     @default("")
   studentAnswer  String?
   answeredAt     DateTime?
-  /// Grade in use, 0–1: the evaluator's override when there is one, else the AI grade.
+  /// Grade in use, 0â€“1: the evaluator's override when there is one, else the AI grade.
   grade          Float?
   aiGrade        Float?
   /// correct / partial / incorrect / no_answer
@@ -364,7 +447,8 @@ model AuditLog {
   orgId        String
   org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   evaluationId String?
-  evaluation   Evaluation?  @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  /// Kept when the evaluation is deleted (SetNull); subject says what it was about.
+  evaluation   Evaluation?  @relation(fields: [evaluationId], references: [id], onDelete: SetNull)
   actorId      String?
   actor        User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
   /// e.g. score.override, score.override_removed, score.rubric_changed
@@ -374,8 +458,85 @@ model AuditLog {
   before       Json?
   after        Json?
   note         String?
+  /// Small snapshot of what the entry is about (e.g. submitter, evaluation id), readable after deletion.
+  subject      Json?
   createdAt    DateTime     @default(now())
 
   @@index([orgId, createdAt])
   @@index([evaluationId])
+}
+
+/// A read-only report link. Only the token's hash is stored.
+model ReportShare {
+  id           String        @id @default(cuid())
+  evaluationId String
+  evaluation   Evaluation    @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  tokenHash    String        @unique
+  audience     ShareAudience
+  createdById  String?
+  createdAt    DateTime      @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  lastViewedAt DateTime?
+  viewCount    Int           @default(0)
+
+  @@index([evaluationId])
+}
+
+/// A generated PDF. The hash covers the report's content, so an unchanged report reuses its file.
+model ReportExport {
+  id           String     @id @default(cuid())
+  evaluationId String
+  evaluation   Evaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  contentHash  String
+  status       JobStatus  @default(queued)
+  storageKey   String?
+  error        String?
+  createdAt    DateTime   @default(now())
+
+  @@unique([evaluationId, contentHash])
+}
+
+/// A cohort-wide re-score after its rubric changed. Nothing runs again in a sandbox.
+model CohortRescore {
+  id         String    @id @default(cuid())
+  cohortId   String
+  cohort     Cohort    @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  status     JobStatus @default(queued)
+  total      Int       @default(0)
+  done       Int       @default(0)
+  failed     Int       @default(0)
+  createdAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@index([cohortId, createdAt])
+}
+
+model WebhookEndpoint {
+  id           String            @id @default(cuid())
+  orgId        String
+  org          Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  url          String
+  /// Signing secret, encrypted with ENV_ENCRYPTION_KEY. Shown once when created.
+  secretSealed String
+  events       String[]
+  enabled      Boolean           @default(true)
+  createdAt    DateTime          @default(now())
+  deliveries   WebhookDelivery[]
+
+  @@index([orgId])
+}
+
+model WebhookDelivery {
+  id           String          @id @default(cuid())
+  endpointId   String
+  endpoint     WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  event        String
+  payload      Json
+  status       JobStatus       @default(queued)
+  responseCode Int?
+  attempts     Int             @default(0)
+  createdAt    DateTime        @default(now())
+
+  @@index([endpointId, createdAt])
 }

@@ -17,7 +17,7 @@ import { parseEnv, ServerEnvSchema, STAGES, type EvaluationView } from '@codelen
 import { createPipelineWorker, type StageHandlers } from '@codelens/worker/pipeline';
 import { stubHandlers } from '@codelens/worker/stages';
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
+import { signedIn } from './session';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 const env = parseEnv(ServerEnvSchema, process.env);
@@ -33,6 +33,7 @@ const worker = createPipelineWorker({
   concurrency: 4,
 });
 const app = createApp({ prisma, queue, storage, logger, orgId: env.DEFAULT_ORG_ID });
+const api = await signedIn(app);
 
 const submissionIds: string[] = [];
 
@@ -50,7 +51,7 @@ afterAll(async () => {
 });
 
 async function submitUrl(body: Record<string, unknown> = {}) {
-  const res = await request(app)
+  const res = await api
     .post('/evaluations')
     .send({ repoUrl: 'https://github.com/acme/shop', submitterName: 'Test Student', ...body });
   expect(res.status).toBe(202);
@@ -61,7 +62,7 @@ async function submitUrl(body: Record<string, unknown> = {}) {
 async function waitForStatus(id: string, statuses: string[], timeoutMs = 30_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const res = await request(app).get(`/evaluations/${id}`);
+    const res = await api.get(`/evaluations/${id}`);
     if (statuses.includes(res.body.status)) return res.body as EvaluationView;
     await new Promise((r) => setTimeout(r, 150));
   }
@@ -121,7 +122,7 @@ describe('pipeline', () => {
 
     // Fix the stage and resume: only runtime onwards should run.
     handlers.runtime = stubHandlers.runtime;
-    const retry = await request(app).post(`/evaluations/${id}/retry`);
+    const retry = await api.post(`/evaluations/${id}/retry`);
     expect(retry.status).toBe(202);
     expect(retry.body.resumeFrom).toBe('runtime');
 
@@ -135,7 +136,7 @@ describe('pipeline', () => {
   it('accepts a zip upload and stores it in S3', async () => {
     // Smallest valid zip: an empty archive (end-of-central-directory record only).
     const emptyZip = Buffer.concat([Buffer.from([0x50, 0x4b, 0x05, 0x06]), Buffer.alloc(18)]);
-    const res = await request(app)
+    const res = await api
       .post('/evaluations')
       .field('submitterName', 'Zip Student')
       .attach('file', emptyZip, 'project.zip');
@@ -165,14 +166,14 @@ describe('validation', () => {
     [{ repoUrl: 'https://github.com/a/b', submitterName: 'x', branch: '-x' }, 'branch'],
     [{ repoUrl: 'https://github.com/a/b', submitterName: 'x', extra: 1 }, ''],
   ])('rejects %j', async (body, path) => {
-    const res = await request(app).post('/evaluations').send(body);
+    const res = await api.post('/evaluations').send(body);
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('validation_failed');
     expect(res.body.issues.map((i: { path: string }) => i.path)).toContain(path);
   });
 
   it('rejects malformed JSON', async () => {
-    const res = await request(app)
+    const res = await api
       .post('/evaluations')
       .set('content-type', 'application/json')
       .send('{"repoUrl":');
@@ -181,7 +182,7 @@ describe('validation', () => {
   });
 
   it('rejects an unknown cohort', async () => {
-    const res = await request(app)
+    const res = await api
       .post('/evaluations')
       .send({ repoUrl: 'https://github.com/a/b', submitterName: 'x', cohortId: 'nope' });
     expect(res.status).toBe(400);
@@ -189,7 +190,7 @@ describe('validation', () => {
   });
 
   it('rejects a file that is not a zip', async () => {
-    const res = await request(app)
+    const res = await api
       .post('/evaluations')
       .field('submitterName', 'x')
       .attach('file', Buffer.from('definitely not a zip'), 'project.zip');
@@ -198,15 +199,15 @@ describe('validation', () => {
   });
 
   it('rejects a bad id and returns 404 for an unknown one', async () => {
-    expect((await request(app).get('/evaluations/not-an-id!')).status).toBe(400);
-    const missing = await request(app).get('/evaluations/cmissingmissingmissing00');
+    expect((await api.get('/evaluations/not-an-id!')).status).toBe(400);
+    const missing = await api.get('/evaluations/cmissingmissingmissing00');
     expect(missing.status).toBe(404);
   });
 
   it('only retries failed evaluations', async () => {
     const id = await submitUrl();
     await waitForStatus(id, ['completed']);
-    const res = await request(app).post(`/evaluations/${id}/retry`);
+    const res = await api.post(`/evaluations/${id}/retry`);
     expect(res.status).toBe(409);
   });
 

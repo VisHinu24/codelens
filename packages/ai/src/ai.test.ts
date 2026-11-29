@@ -178,6 +178,19 @@ describe('routing and config', () => {
     });
     expect(() => aiConfigFromEnv({ AI_PROVIDER: 'groq' })).toThrow('GROQ_API_KEY');
   });
+
+  it('stays off in production until zero data retention is confirmed', () => {
+    const prod = { NODE_ENV: 'production', GROQ_API_KEY: 'gsk_x' };
+    expect(aiConfigFromEnv(prod)).toMatchObject({
+      provider: 'none',
+      reason: expect.stringContaining('zero-data-retention'),
+    });
+    expect(aiConfigFromEnv({ ...prod, AI_ZERO_DATA_RETENTION: 'confirmed' })).toMatchObject({
+      provider: 'groq',
+    });
+    // Development is unaffected.
+    expect(aiConfigFromEnv({ GROQ_API_KEY: 'gsk_x' })).toMatchObject({ provider: 'groq' });
+  });
 });
 
 describe('AI run: cache, budget, ledger', () => {

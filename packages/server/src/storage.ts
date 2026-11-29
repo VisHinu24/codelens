@@ -1,7 +1,9 @@
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -77,6 +79,11 @@ export function createStorage(cfg: StorageConfig) {
       return res.Body!.transformToString();
     },
 
+    async getBytes(key: string): Promise<Buffer> {
+      const res = await client.send(new GetObjectCommand({ Bucket, Key: key }));
+      return Buffer.from(await res.Body!.transformToByteArray());
+    },
+
     /** Streams a (possibly large) body, e.g. an uploaded zip, using multipart upload. */
     async upload(key: string, body: Readable | Buffer, contentType: string) {
       await new Upload({
@@ -101,6 +108,34 @@ export function createStorage(cfg: StorageConfig) {
         if (isNotFound(err)) return false;
         throw err;
       }
+    },
+
+    /** Server-side copy within the bucket; keeps the bytes and content type. */
+    async copy(fromKey: string, toKey: string) {
+      const source = fromKey.split('/').map(encodeURIComponent).join('/');
+      await client.send(
+        new CopyObjectCommand({ Bucket, Key: toKey, CopySource: `${Bucket}/${source}` }),
+      );
+      return toKey;
+    },
+
+    /** Every key under a prefix, with its content type left to the caller. */
+    async list(prefix: string) {
+      const keys: string[] = [];
+      let token: string | undefined;
+      do {
+        const res = await client.send(
+          new ListObjectsV2Command({ Bucket, Prefix: prefix, ContinuationToken: token }),
+        );
+        for (const o of res.Contents ?? []) if (o.Key) keys.push(o.Key);
+        token = res.IsTruncated ? res.NextContinuationToken : undefined;
+      } while (token);
+      return keys;
+    },
+
+    async contentType(key: string) {
+      const res = await client.send(new HeadObjectCommand({ Bucket, Key: key }));
+      return res.ContentType ?? 'application/octet-stream';
     },
 
     async delete(key: string) {

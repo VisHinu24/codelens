@@ -105,6 +105,10 @@ async function save(ctx: StageContext, run: ProjectRun): Promise<StageOutcome> {
   });
   await ctx.saveFindings('M3a', m3a.findings);
   await ctx.saveFindings('M4', m4.findings);
+  await ctx.saveRunResult(
+    run.status,
+    run.status === 'running' ? null : (run.causes[0]?.detail ?? null),
+  );
   const evidenceKey = await ctx.storage.putJson(ctx.keys.runtimeFile('evidence.json'), [
     ...m3a.evidence,
     ...m4.evidence,
@@ -184,7 +188,7 @@ export function createRuntimeStage(opts: {
 
     const evaluator =
       ctx.submission.envSealed && opts.secrets
-        ? opts.secrets.open(ctx.submission.envSealed)
+        ? await opts.secrets.open(ctx.submission.envSealed)
         : undefined;
     if (ctx.submission.envSealed && !opts.secrets)
       ctx.log.warn('evaluator env values present but ENV_ENCRYPTION_KEY is not set; ignoring them');

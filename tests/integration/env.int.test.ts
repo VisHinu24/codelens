@@ -18,7 +18,7 @@ import { artefactKeys, parseEnv, ServerEnvSchema, type EvaluationView } from '@c
 import { createPipelineWorker, type StageHandlers } from '@codelens/worker/pipeline';
 import { stubHandlers } from '@codelens/worker/stages';
 import { randomBytes, randomUUID } from 'node:crypto';
-import request from 'supertest';
+import { signedIn } from './session';
 import { afterAll, describe, expect, it } from 'vitest';
 
 const env = parseEnv(ServerEnvSchema, process.env);
@@ -35,7 +35,7 @@ const handlers: StageHandlers = {
   runtime: async (ctx) => {
     seenByRuntime.set(
       ctx.evaluationId,
-      ctx.submission.envSealed ? secrets.open(ctx.submission.envSealed) : null,
+      ctx.submission.envSealed ? await secrets.open(ctx.submission.envSealed) : null,
     );
     return stubHandlers.runtime(ctx);
   },
@@ -47,7 +47,9 @@ const worker = createPipelineWorker({
   concurrency: 4,
 });
 const app = createApp({ prisma, queue, storage, logger, secrets, orgId: env.DEFAULT_ORG_ID });
+const api = await signedIn(app);
 const appWithoutKey = createApp({ prisma, queue, storage, logger, orgId: env.DEFAULT_ORG_ID });
+const apiWithoutKey = await signedIn(appWithoutKey);
 
 const submissionIds: string[] = [];
 afterAll(async () => {
@@ -60,7 +62,7 @@ afterAll(async () => {
 });
 
 async function submit(body: Record<string, unknown> = {}) {
-  const res = await request(app)
+  const res = await api
     .post('/evaluations')
     .send({ repoUrl: 'https://github.com/acme/shop', submitterName: 'Env Test', ...body });
   expect(res.status).toBe(202);
@@ -71,7 +73,7 @@ async function submit(body: Record<string, unknown> = {}) {
 async function waitFor(id: string, timeoutMs = 30_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const res = await request(app).get(`/evaluations/${id}`);
+    const res = await api.get(`/evaluations/${id}`);
     if (['completed', 'failed'].includes(res.body.status)) return res.body as EvaluationView;
     await new Promise((r) => setTimeout(r, 150));
   }
@@ -91,7 +93,7 @@ describe('evaluator .env values', () => {
     expect(JSON.stringify(view)).not.toContain(SECRET);
 
     const row = await prisma.submission.findUniqueOrThrow({ where: { id: submissionId } });
-    expect(row.envSealed).toMatch(/^v1:/);
+    expect(row.envSealed).toMatch(/^v2:/);
     expect(row.envSealed).not.toContain('real-looking');
     expect(seenByRuntime.get(id)).toEqual({
       STRIPE_SECRET_KEY: SECRET,
@@ -100,12 +102,12 @@ describe('evaluator .env values', () => {
   });
 
   it('rejects bad keys, and refuses values when the server has no encryption key', async () => {
-    const bad = await request(app)
+    const bad = await api
       .post('/evaluations')
       .send({ repoUrl: 'https://github.com/acme/shop', submitterName: 'x', env: { lower: 'x' } });
     expect(bad.status).toBe(400);
 
-    const noKey = await request(appWithoutKey)
+    const noKey = await apiWithoutKey
       .post('/evaluations')
       .send({ repoUrl: 'https://github.com/acme/shop', submitterName: 'x', env: { A_KEY: 'x' } });
     expect(noKey.status).toBe(503);
@@ -132,9 +134,7 @@ describe('evaluator .env values', () => {
     });
     await storage.putJson(artefactKeys(env.DEFAULT_ORG_ID, id).manifest, { marker: true });
 
-    const res = await request(app)
-      .put(`/evaluations/${id}/env`)
-      .send({ env: { JWT_SECRET: 'now-real' } });
+    const res = await api.put(`/evaluations/${id}/env`).send({ env: { JWT_SECRET: 'now-real' } });
     expect(res.status).toBe(202);
     expect(res.body).toMatchObject({ rerunOf: id, resumeFrom: 'runtime', envKeys: ['JWT_SECRET'] });
 
@@ -160,9 +160,7 @@ describe('evaluator .env values', () => {
 
   it('refuses a re-run while the evaluation is still running', async () => {
     const { id } = await submit();
-    const res = await request(app)
-      .put(`/evaluations/${id}/env`)
-      .send({ env: { JWT_SECRET: 'x' } });
+    const res = await api.put(`/evaluations/${id}/env`).send({ env: { JWT_SECRET: 'x' } });
     expect([409]).toContain(res.status);
     await waitFor(id);
   });

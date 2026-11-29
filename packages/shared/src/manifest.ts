@@ -155,6 +155,11 @@ export const ApiCallSchema = z.object({
   location: SourceRefSchema,
   /** Matched backend route id, or null when nothing in the backend matches. */
   routeId: z.string().nullable(),
+  /**
+   * Names other files use to make this call when it isn't a plain function around it, e.g. an
+   * RTK Query endpoint's hooks (`useLoginMutation`). Older manifests have none.
+   */
+  callers: z.array(z.string()).optional(),
 });
 export type ApiCall = z.infer<typeof ApiCallSchema>;
 

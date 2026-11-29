@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import { QuestionText } from './QuestionText';
+import type { PrivacyNotice as PrivacyNoticeData } from '@codelens/shared';
+import { PrivacyNotice } from '../student/PrivacyNotice';
 
 type Question = {
   id: string;
@@ -25,6 +27,7 @@ type State = {
   serverNow: string;
   deadlineAt: string | null;
   questions?: Question[];
+  privacy?: PrivacyNoticeData | null;
 };
 
 const KIND_LABEL = { what: 'What', why: 'Why', what_if: 'What if' } as const;
@@ -111,7 +114,7 @@ export function StudentViva({ token }: { token: string }) {
 
   if (error)
     return (
-      <Shell>
+      <Shell notice={state?.privacy}>
         <p className="notice error">{error}</p>
       </Shell>
     );
@@ -124,7 +127,7 @@ export function StudentViva({ token }: { token: string }) {
 
   if (state.status === 'submitted')
     return (
-      <Shell>
+      <Shell notice={state?.privacy}>
         <h2>Submitted</h2>
         <p>Your answers have been handed in. Your evaluator will go through them with you.</p>
       </Shell>
@@ -132,7 +135,7 @@ export function StudentViva({ token }: { token: string }) {
 
   if (state.status === 'created')
     return (
-      <Shell>
+      <Shell notice={state?.privacy}>
         <h2>Viva about your project</h2>
         <ul className="rules">
           <li>
@@ -164,7 +167,7 @@ export function StudentViva({ token }: { token: string }) {
   const qs = state.questions ?? [];
   const low = remaining !== null && remaining < 60_000;
   return (
-    <Shell>
+    <Shell notice={state?.privacy}>
       <div className="timerbar">
         <span className={low ? 'timer low' : 'timer'}>
           {remaining === null ? '' : fmt(remaining)}
@@ -224,13 +227,22 @@ export function StudentViva({ token }: { token: string }) {
   );
 }
 
-function Shell({ children }: { children: React.ReactNode }) {
+function Shell({
+  children,
+  notice,
+}: {
+  children: React.ReactNode;
+  notice?: PrivacyNoticeData | null;
+}) {
   return (
     <main className="viva">
       <header>
         <h1>CodeLens viva</h1>
       </header>
       {children}
+      <div className="mt-8">
+        <PrivacyNotice notice={notice} />
+      </div>
     </main>
   );
 }

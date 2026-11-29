@@ -6,6 +6,7 @@
  * happens later, inside the sandbox.
  */
 import { collectGitSignals, detectProject, loadTree } from '@codelens/analyzers';
+import { UNSUPPORTED_STACK_REASON } from '@codelens/shared';
 import type { StageHandler } from './pipeline';
 import { fetchSource } from './source';
 
@@ -14,6 +15,9 @@ export { evaluationWorkDir } from './source';
 export function createIngestStage(opts: { workRoot: string }): StageHandler {
   return async (ctx) => {
     const fetched = await fetchSource(ctx, opts.workRoot);
+    if (fetched.source.type === 'url' && fetched.source.commitSha) {
+      await ctx.saveSourceCommit(fetched.source.commitSha);
+    }
     const notes: string[] = [];
     if (fetched.skippedPaths.length) {
       notes.push(
@@ -51,7 +55,7 @@ export function createIngestStage(opts: { workRoot: string }): StageHandler {
       artefacts: { manifest: key },
       stopPipeline: manifest.supported
         ? undefined
-        : `Project is not supported in V1: ${manifest.unsupportedReasons.join('; ')}`,
+        : `${UNSUPPORTED_STACK_REASON}${manifest.unsupportedReasons.join('; ')}`,
     };
   };
 }

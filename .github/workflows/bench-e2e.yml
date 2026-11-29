@@ -1,0 +1,155 @@
+# End-to-end evaluation on a GitHub-hosted runner with gVisor, through the real API and worker.
+#
+# Benchmark: Actions tab → Run workflow (or push to a bench/* branch). Submits benchmark repos by
+# URL only, checks the reports, and saves the database and stored files so evaluators can read
+# the reports locally (npm run bench:restore).
+#
+# Remote evaluation: started by the local dev API (New evaluation → "Run on GitHub Actions") with
+# repo_url and request_id. Evaluates that one repo and uploads it as a bundle (remote-<request_id>)
+# that the dev API adds to the local install.
+#
+# Optional: repository variables BENCH_LIMIT (supported repos, default 2) and BENCH_UNSUPPORTED
+# (default 0), and a secret that turns on the AI stages and the viva: BENCH_ANTHROPIC_API_KEY
+# (Claude, used first) or BENCH_GROQ_API_KEY / GROQ_API_KEY (Groq's free tier covers only a few
+# repos a day).
+name: Benchmark end to end
+run-name: ${{ inputs.request_id && format('Remote evaluation {0} {1}', inputs.request_id, inputs.repo_url) || '' }}
+
+on:
+  push:
+    branches: ['bench/**']
+  workflow_dispatch:
+    inputs:
+      repo_url:
+        description: Evaluate only this repository (remote evaluation)
+        required: false
+        default: ''
+      request_id:
+        description: Set by the dev API to find the run and its results
+        required: false
+        default: ''
+
+concurrency:
+  # Remote evaluations each get their own group, so a new one never cancels a waiting one.
+  group: ${{ inputs.request_id && format('remote-{0}', inputs.request_id) || 'bench-e2e' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      SANDBOX_DOCKER: docker
+      SANDBOX_RUNTIME: runsc
+      SANDBOX_MAX_CONCURRENT: '1'
+      WORKER_CONCURRENCY: '2'
+      API_WRITE_LIMIT_PER_MIN: '200'
+      # Either Groq secret name works. Claude (the production provider) is used when its secret is
+      # set. Without any key the AI stages (and the viva) are skipped.
+      GROQ_API_KEY: ${{ secrets.BENCH_GROQ_API_KEY || secrets.GROQ_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.BENCH_ANTHROPIC_API_KEY }}
+      AI_PROVIDER: ${{ secrets.BENCH_ANTHROPIC_API_KEY != '' && 'anthropic' || '' }}
+      BENCH_LIMIT: ${{ vars.BENCH_LIMIT || '2' }}
+      BENCH_UNSUPPORTED: ${{ vars.BENCH_UNSUPPORTED || '0' }}
+      # Only ever read as quoted shell variables, never pasted into a script.
+      REMOTE_URL: ${{ inputs.repo_url }}
+      REQUEST_ID: ${{ inputs.request_id }}
+    steps:
+      - name: Check inputs
+        run: |
+          if [ -n "$REQUEST_ID" ] && ! [[ "$REQUEST_ID" =~ ^[a-f0-9]{8,32}$ ]]; then
+            echo "request_id must be 8-32 hex characters"; exit 1
+          fi
+          if [ -n "$REMOTE_URL" ] && ! [[ "$REMOTE_URL" =~ ^https://(github\.com|gitlab\.com)/[A-Za-z0-9._/-]+$ ]]; then
+            echo "repo_url must be a public GitHub or GitLab URL"; exit 1
+          fi
+          if [ -z "$GROQ_API_KEY" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
+            msg="No AI key: understanding, review and viva are skipped. Add the repository secret BENCH_ANTHROPIC_API_KEY, BENCH_GROQ_API_KEY or GROQ_API_KEY."
+            echo "::warning::$msg"; echo "> $msg" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "AI provider: ${AI_PROVIDER:-groq}"
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install gVisor
+        run: |
+          curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" \
+            | sudo tee /etc/apt/sources.list.d/gvisor.list > /dev/null
+          sudo apt-get update && sudo apt-get install -y runsc
+          sudo runsc install && sudo systemctl restart docker
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: cp .env.example .env
+      - run: npm run infra:up
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npm run db:migrate
+      - run: npm run db:seed
+      - run: npm run sandbox:images
+
+      - name: Start API and worker
+        run: |
+          nohup npm run start -w @codelens/api > api.log 2>&1 &
+          nohup npm run start -w @codelens/worker > worker.log 2>&1 &
+          # /health needs no session (every other route answers 401 until bench:e2e signs in).
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:4000/health > /dev/null && exit 0
+            sleep 2
+          done
+          echo "API did not start"; tail -50 api.log; exit 1
+
+      - name: Submit repos by URL and wait for reports
+        id: e2e
+        continue-on-error: true
+        run: |
+          if [ -n "$REMOTE_URL" ]; then
+            npm run bench:e2e -- --url "$REMOTE_URL" --deadline 60
+          else
+            npm run bench:e2e -- --limit "$BENCH_LIMIT" --unsupported "$BENCH_UNSUPPORTED" --deadline 240
+          fi
+
+      - name: Release checks over the stored results
+        id: report
+        if: always()
+        continue-on-error: true
+        run: |
+          npm run bench:report | tee report-check.txt
+          { echo '## Release checks'; echo '```'; tail -45 report-check.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save database and stored files
+        if: always()
+        run: |
+          mkdir -p bench-out
+          if [ -n "$REQUEST_ID" ]; then npm run bench:export -- bench-out/bundle || true; fi
+          docker exec codelens-postgres-1 pg_dump -U codelens -Fc codelens > bench-out/db.dump
+          docker compose stop s3
+          docker run --rm -v codelens_s3-data:/data:ro -v "$PWD/bench-out:/out" alpine:3.20 tar czf /out/s3.tgz -C /data .
+          cp benchmark/results/e2e-*.json report-check.txt api.log worker.log bench-out/ 2>/dev/null || true
+          ls -lh bench-out
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ inputs.request_id && format('remote-{0}', inputs.request_id) || format('bench-e2e-{0}', github.run_number) }}
+          path: bench-out
+          retention-days: 14
+
+      - name: Gate
+        if: steps.e2e.outcome != 'success' || steps.report.outcome != 'success'
+        run: |
+          echo "End-to-end: ${{ steps.e2e.outcome }}, release checks: ${{ steps.report.outcome }}"
+          exit 1

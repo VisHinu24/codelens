@@ -1,0 +1,118 @@
+@import 'tailwindcss';
+
+/* Black instrument rail, neutral bench. Lime marks only what is under inspection. */
+:root {
+  --bg: #0b0b0c;
+  --surface: #141415;
+  --raised: #212123;
+  --line: rgb(255 255 255 / 0.1);
+  --fg: #ffffff;
+  --fg-2: #d4d4d8;
+  --fg-3: #b0b0b6;
+  --danger: #ff6b6b;
+  --lime: #c6f432;
+  --on-lime: #0b0b0c;
+  --invert: #ffffff;
+  --on-invert: #0b0b0c;
+  --bracket: #c6f432;
+  --earned: #dadadd;
+  --track: rgb(255 255 255 / 0.09);
+  --side: #0b0b0c;
+  --side-raised: #222224;
+  --side-fg: #ffffff;
+  --side-fg-2: #cfcfd4;
+  --side-line: rgb(255 255 255 / 0.11);
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  --bg: #ffffff;
+  --surface: #f6f6f5;
+  --raised: #ebebe9;
+  --line: rgb(11 11 12 / 0.13);
+  --fg: #0b0b0c;
+  --fg-2: #2e2e32;
+  --fg-3: #4a4a4f;
+  --danger: #c42b2b;
+  --invert: #0b0b0c;
+  --on-invert: #ffffff;
+  --bracket: #0b0b0c;
+  --earned: #2b2b2e;
+  --track: rgb(11 11 12 / 0.09);
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-fg-3: var(--fg-3);
+  --color-danger: var(--danger);
+  --color-lime: var(--lime);
+  --color-on-lime: var(--on-lime);
+  --color-invert: var(--invert);
+  --color-on-invert: var(--on-invert);
+  --color-bracket: var(--bracket);
+  --color-earned: var(--earned);
+  --color-track: var(--track);
+  --color-side: var(--side);
+  --color-side-raised: var(--side-raised);
+  --color-side-fg: var(--side-fg);
+  --color-side-fg-2: var(--side-fg-2);
+  --color-side-line: var(--side-line);
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, 'Cascadia Code', Consolas, monospace;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html,
+  body {
+    min-height: 100%;
+    background: var(--bg);
+    color: var(--fg);
+  }
+  body {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 20px;
+    -webkit-font-smoothing: antialiased;
+  }
+  button,
+  summary {
+    cursor: pointer;
+  }
+  /* Native selects: drop the OS look, draw our own chevron, and theme the open list. */
+  select {
+    appearance: none;
+    background-color: var(--bg);
+    color: var(--fg);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238a8a90' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 16px;
+    padding-right: 34px !important;
+  }
+  select:disabled {
+    opacity: 0.6;
+  }
+  select option,
+  select optgroup {
+    background-color: var(--surface);
+    color: var(--fg);
+  }
+  :focus-visible {
+    outline: 2px solid var(--bracket);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

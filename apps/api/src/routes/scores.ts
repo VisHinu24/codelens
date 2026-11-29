@@ -24,6 +24,9 @@ import {
 } from '@codelens/shared';
 import { Router } from 'express';
 import { HttpError } from '../errors';
+import { currentAuth, currentOrg, policy } from '../auth/policy';
+import { evaluationScope } from '../auth/scope';
+import { customRubric } from '../rubrics';
 
 export type ScoreRouteDeps = { prisma: PrismaClient; logger: Logger; orgId: string };
 
@@ -36,19 +39,16 @@ export const CATEGORY_LABEL: Record<ScoreCategory, string> = {
   understanding: 'Understanding (viva)',
 };
 
-const CUSTOM_RUBRIC = 'Custom';
-
 export function scoresRouter(deps: ScoreRouteDeps) {
-  const { prisma, orgId } = deps;
+  const { prisma } = deps;
   const router = Router();
 
   async function findEvaluation(id: string) {
-    const evaluation = await prisma.evaluation.findUnique({
-      where: { id },
+    const evaluation = await prisma.evaluation.findFirst({
+      where: evaluationScope(id),
       include: { submission: { select: { orgId: true } } },
     });
-    if (!evaluation || evaluation.submission.orgId !== orgId)
-      throw new HttpError(404, 'not_found', 'Evaluation not found');
+    if (!evaluation) throw new HttpError(404, 'not_found', 'Evaluation not found');
     return evaluation;
   }
 
@@ -134,13 +134,13 @@ export function scoresRouter(deps: ScoreRouteDeps) {
     return evaluation;
   }
 
-  router.get('/:id/score', async (req, res) => {
+  router.get('/:id/score', policy('report.read'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     res.json(await view(id));
   });
 
   /** Weights for this evaluation: reuses an identical custom rubric or adds a new version. */
-  router.put('/:id/score/rubric', async (req, res) => {
+  router.put('/:id/score/rubric', policy('score.manage'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     const body = UpdateRubricSchema.parse(req.body ?? {});
     const problem = weightsProblem(body.weights);
@@ -148,30 +148,7 @@ export function scoresRouter(deps: ScoreRouteDeps) {
     await requireScored(id);
     const before = await resolveRubric(prisma, id);
     const thresholds = body.thresholds ?? before.thresholds;
-    // Postgres reorders JSON keys, so compare value by value.
-    const same = (a: unknown, b: Record<string, number>) =>
-      !!a &&
-      typeof a === 'object' &&
-      Object.keys(a).length === Object.keys(b).length &&
-      Object.entries(b).every(([k, v]) => (a as Record<string, unknown>)[k] === v);
-    const customs = await prisma.rubric.findMany({
-      where: { orgId, name: CUSTOM_RUBRIC },
-      orderBy: { version: 'desc' },
-    });
-    const weights: Record<string, number> = Object.fromEntries(
-      SCORE_CATEGORIES.map((c) => [c, body.weights[c]]),
-    );
-    const rubric =
-      customs.find((r) => same(r.weights, weights) && same(r.thresholds, thresholds)) ??
-      (await prisma.rubric.create({
-        data: {
-          orgId,
-          name: CUSTOM_RUBRIC,
-          version: (customs[0]?.version ?? 0) + 1,
-          weights,
-          thresholds,
-        },
-      }));
+    const { rubric, weights } = await customRubric(prisma, currentOrg(), body.weights, thresholds);
     if (before.id === rubric.id) {
       res.json(await view(id)); // already in use: nothing changes
       return;
@@ -180,7 +157,8 @@ export function scoresRouter(deps: ScoreRouteDeps) {
       prisma.evaluation.update({ where: { id }, data: { rubricId: rubric.id } }),
       prisma.auditLog.create({
         data: {
-          orgId,
+          orgId: currentOrg(),
+          actorId: currentAuth().userId,
           evaluationId: id,
           action: 'score.rubric_changed',
           target: 'rubric',
@@ -194,7 +172,7 @@ export function scoresRouter(deps: ScoreRouteDeps) {
   });
 
   /** Back to the inherited rubric (cohort, org default or CodeLens default). */
-  router.delete('/:id/score/rubric', async (req, res) => {
+  router.delete('/:id/score/rubric', policy('score.manage'), async (req, res) => {
     const { id } = EvaluationIdParamsSchema.parse(req.params);
     const evaluation = await requireScored(id);
     if (evaluation.rubricId) {
@@ -203,7 +181,8 @@ export function scoresRouter(deps: ScoreRouteDeps) {
       const after = await resolveRubric(prisma, id);
       await prisma.auditLog.create({
         data: {
-          orgId,
+          orgId: currentOrg(),
+          actorId: currentAuth().userId,
           evaluationId: id,
           action: 'score.rubric_reset',
           target: 'rubric',
@@ -216,7 +195,7 @@ export function scoresRouter(deps: ScoreRouteDeps) {
     res.json(await view(id));
   });
 
-  router.put('/:id/score/categories/:category', async (req, res) => {
+  router.put('/:id/score/categories/:category', policy('score.manage'), async (req, res) => {
     const { id, category } = ScoreCategoryParamsSchema.parse(req.params);
     EvaluationIdParamsSchema.parse({ id });
     const body = OverrideScoreSchema.parse(req.body ?? {});
@@ -237,13 +216,13 @@ export function scoresRouter(deps: ScoreRouteDeps) {
                 overrideRaw: Math.round(body.raw * 10) / 10,
                 overrideNote: body.note,
                 overriddenAt: new Date(),
-                // The signed-in evaluator once auth exists (Phase 15).
-                overriddenById: null,
+                overriddenById: currentAuth().userId,
               },
       }),
       prisma.auditLog.create({
         data: {
-          orgId,
+          orgId: currentOrg(),
+          actorId: currentAuth().userId,
           evaluationId: id,
           action: body.raw === null ? 'score.override_removed' : 'score.override',
           target: category,
